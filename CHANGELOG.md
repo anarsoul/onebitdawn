@@ -11,6 +11,15 @@ from `http://<ip>/update`; its settings survive the update.
 
 ## [Unreleased]
 
+### Added
+
+- A module's samples may be of 16 bits: the pack maker keeps them
+  with `samples=16` (it cuts them to 8 otherwise, as before, now
+  rounded), and the clock plays them. Under a quiet instrument 8 bits
+  hiss. A clip made so is of a new version, which a firmware up to
+  v0.5 refuses with its pack. The speaker's pack has "Starlight &
+  Aurora" with its piano at 16 bits, and is 1091 KB.
+
 ## [0.5] - 2026-11-28
 
 ### Changed
