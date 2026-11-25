@@ -11,6 +11,14 @@ from `http://<ip>/update`; its settings survive the update.
 
 ## [Unreleased]
 
+### Removed
+
+- The software modulators for a PCM clip or a module, and their build
+  variables `CLIP_MODULATOR`, `CLIP_KBPS` and `CLIP_CARRIER_KHZ` (on
+  `next`, for the release after v0.5): every such clip goes through
+  the chip's PCM-to-PDM converter, as it has in every prebuilt image.
+  `CLIP_PDM_BITS` stays.
+
 ### Added
 
 - Sound of 16 bits in about a byte a sample. The pack maker keeps a
