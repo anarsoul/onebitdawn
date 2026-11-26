@@ -32,6 +32,9 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Added
 
+- The clock answers multicast DNS (on `next`, for the release after
+  v0.5): it is `<hostname>.local` on the network, `clock.local` for
+  the default name, whatever the router does with DHCP names.
 - Sound of 16 bits in about a byte a sample. The pack maker keeps a
   `.wav` and a module's 16-bit samples as what is left of each sample
   after the samples before it have predicted it, with predictors it
