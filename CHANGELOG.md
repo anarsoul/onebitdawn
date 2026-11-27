@@ -60,6 +60,14 @@ from `http://<ip>/update`; its settings survive the update.
   the chip's PCM-to-PDM converter, as it has in every prebuilt image.
   `CLIP_PDM_BITS` stays.
 
+### Fixed
+
+- The pack maker converts an XM module whose file ends before its
+  instruments do (the header counts more than there are, or the last
+  sample is cut) and one whose instruments give a wrong size for
+  their samples' headers, as FastTracker and OpenMPT play them; it
+  refused both as cut short (on `next`, for the release after v0.5).
+
 ## [0.5] - 2026-11-28
 
 ### Changed
