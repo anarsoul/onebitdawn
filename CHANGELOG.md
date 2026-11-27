@@ -11,26 +11,15 @@ from `http://<ip>/update`; its settings survive the update.
 
 ## [Unreleased]
 
-### Changed
-
-- On the line output the note melodies and a beeper clip (Trantor)
-  are no louder than the other clips (on `next`, for the release
-  after v0.5): they go through the chip's converter as samples at a
-  level, where they were the pin from rail to rail, some 15 dB over
-  the amplifier's pack. The level is a setting, "Beeps volume on
-  amplifier" on the settings page and `beep_volume` in `/api`:
-  `quietest`, `quiet` (the default), `loud` or `loudest`. The buzzer's
-  sounds are as they were.
-
-### Removed
-
-- The software modulators for a PCM clip or a module, and their build
-  variables `CLIP_MODULATOR`, `CLIP_KBPS` and `CLIP_CARRIER_KHZ` (on
-  `next`, for the release after v0.5): every such clip goes through
-  the chip's PCM-to-PDM converter, as it has in every prebuilt image.
-  `CLIP_PDM_BITS` stays.
-
 ### Added
+
+- The module player has FastTracker's effect R, the retrigger with a
+  volume change (on `next`, for the release after v0.5), as OpenMPT
+  plays it: the count of ticks carried from row to row, each of x's
+  fifteen changes, the volume column's say in it. The pack maker
+  keeps a module's R as it is; for a clock
+  at v0.5 (`--firmware 0.5`, or the page's choice) it goes on writing
+  E9 where an R changes no volume and names any other as not played.
 
 - The clock answers multicast DNS (on `next`, for the release after
   v0.5): it is `<hostname>.local` on the network, `clock.local` for
@@ -51,6 +40,25 @@ from `http://<ip>/update`; its settings survive the update.
 - "Suspended Seconds", "Starlight & Aurora" and the three clips of
   Grieg have their instruments at 16 bits and their clips so; the
   buzzer's pack is 747 KB and the speaker's 978 KB of 1152.
+
+### Changed
+
+- On the line output the note melodies and a beeper clip (Trantor)
+  are no louder than the other clips (on `next`, for the release
+  after v0.5): they go through the chip's converter as samples at a
+  level, where they were the pin from rail to rail, some 15 dB over
+  the amplifier's pack. The level is a setting, "Beeps volume on
+  amplifier" on the settings page and `beep_volume` in `/api`:
+  `quietest`, `quiet` (the default), `loud` or `loudest`. The buzzer's
+  sounds are as they were.
+
+### Removed
+
+- The software modulators for a PCM clip or a module, and their build
+  variables `CLIP_MODULATOR`, `CLIP_KBPS` and `CLIP_CARRIER_KHZ` (on
+  `next`, for the release after v0.5): every such clip goes through
+  the chip's PCM-to-PDM converter, as it has in every prebuilt image.
+  `CLIP_PDM_BITS` stays.
 
 ## [0.5] - 2026-11-28
 
