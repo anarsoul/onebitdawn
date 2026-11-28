@@ -11,6 +11,8 @@ from `http://<ip>/update`; its settings survive the update.
 
 ## [Unreleased]
 
+## [0.5] - 2026-11-28
+
 ### Changed
 
 - A clip on the buzzer's pin goes through the chip's converter at 128
@@ -122,8 +124,8 @@ from `http://<ip>/update`; its settings survive the update.
   maker's pages link it.
 - A clip of a version the firmware does not play no longer costs the
   whole pack: the clock skips it and takes the rest, and the upload's
-  answer and the Clips page say how many it left out. (A clock at v0.5
-  or before still refuses such a pack.)
+  answer and the Clips page say how many it left out. (The
+  release candidates up to v0.5-rc5 refuse such a pack.)
 
 - Three more clips in the default pack, made for this project from
   Grieg's first *Peer Gynt* suite: "Morning Mood" with an orchestra's
@@ -406,7 +408,8 @@ The first release, for the HU-058 LED clock kit on an ESP32-C3.
   the alarm state across the reset.
 - A web installer on GitHub Pages and a release workflow.
 
-[Unreleased]: https://github.com/anarsoul/onebitdawn/compare/v0.4...HEAD
+[Unreleased]: https://github.com/anarsoul/onebitdawn/compare/v0.5...HEAD
+[0.5]: https://github.com/anarsoul/onebitdawn/compare/v0.4...v0.5
 [0.4]: https://github.com/anarsoul/onebitdawn/compare/v0.3...v0.4
 [0.3]: https://github.com/anarsoul/onebitdawn/compare/v0.2...v0.3
 [0.2]: https://github.com/anarsoul/onebitdawn/compare/v0.1...v0.2

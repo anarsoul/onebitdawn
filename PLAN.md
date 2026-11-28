@@ -1699,8 +1699,8 @@ a newer pack and plays what it can of it.
 - An alarm whose sound is a skipped clip is the beeps, by the rule
   for a name that is not there, and gets its sound back with a
   firmware that plays it.
-- What does not change: a firmware up to v0.5 refuses such a pack
-  whole, and nothing done now can change that; a clip of a new *kind*
+- What does not change: a firmware up to v0.5-rc5 refuses such a pack
+  whole (v0.5 itself has the skip: it was tagged with this in), and nothing done now can change that; a clip of a new *kind*
   is still PCM with no header to a firmware that does not know its
   magic, so such a pack must still set a reserved bit or the version.
   The pack maker still refuses a clip made already that the players

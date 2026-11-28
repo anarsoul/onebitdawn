@@ -49,10 +49,6 @@ host and the browser, over `core`. `CLAUDE.md` is a symlink to this file; edit t
   for this trailer in this project) and have no other trailer or tag:
   no `Claude-Session` line, nor any new one, unless the user asks for
   it explicitly.
-- `master` is in feature freeze until v0.5 is tagged: it takes bug
-  fixes only, no new features. New work goes on a separate branch,
-  `next` for one; say so when a request is a feature rather than a
-  fix. The rule ends with the tag; take this item out then.
 - `3rdparty/` is the reverse-engineering reference (public domain), ignored
   by git. Read it; do not modify it.
 - `clips/` holds the clips of the default clip pack
@@ -443,9 +439,7 @@ release from that one on, with the newer one's data in flash:
   read by every later firmware. A firmware refuses a pack of another
   version or with a reserved byte or flag bit set. A known kind's
   clip of a version it does not play it skips, keeping the rest of
-  the pack (a firmware up to v0.5 refuses the pack for one, so a new
-  version of a clip is still not for a default pack an older clock
-  may be given); a clip of a *new* kind it would
+  the pack (the release candidates up to v0.5-rc5 refused the pack for one); a clip of a *new* kind it would
   play as PCM with no header, so a pack that holds one must set a
   reserved bit or the version (`core/src/pack.rs`'s header).
 - **`/api`** keys, the `set/` keys and the MQTT topics, the device id

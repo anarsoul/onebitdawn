@@ -37,7 +37,8 @@
 //! A clip of a kind there is in a version the players do not read (a
 //! newer converter's, or a very old one) is skipped and the pack kept:
 //! `Pack` is the clips that play, and says how many do not
-//! (`Pack::skipped`). A firmware up to v0.5 refused the pack for one.
+//! (`Pack::skipped`). The release candidates up to v0.5-rc5 refused
+//! the pack for one.
 
 use sha2::{Digest, Sha256};
 

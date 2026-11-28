@@ -168,7 +168,7 @@ an upload. A clip in a version of its format the firmware does not
 play (made by a newer converter, or a very old one) is skipped: the
 clock takes the rest of the pack, the upload's answer and the Clips
 page say how many it left out, and an update of the firmware brings
-them back. A clock at v0.5 or before refuses such a pack whole, after
+them back. A clock at a release candidate up to v0.5-rc5 refuses such a pack whole, after
 writing it, and is left with the note melodies until the next upload:
 update the firmware, or convert the clip again. `onebitdawn-pack`
 does not put such a clip into a pack. The alarm sound is stored by its name (the one `/api` has, which the
