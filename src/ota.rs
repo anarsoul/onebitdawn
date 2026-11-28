@@ -27,7 +27,7 @@ use esp_bootloader_esp_idf::partitions::{self, AppPartitionSubType, PARTITION_TA
 use esp_storage::FlashStorage;
 use log::{error, info, warn};
 use sha2::{Digest, Sha256};
-use static_cell::StaticCell;
+use static_cell::ConstStaticCell;
 
 pub use onebitdawn_core::ota::Slot;
 use onebitdawn_core::ota::{DESC_MAGIC, DESC_OFFSET, DESC_VERSION, HASH_APPENDED, HASH_LEN, IMAGE_MAGIC, hash_chunk, version_from};
@@ -80,10 +80,40 @@ pub(crate) struct Buffers {
 /// Whether the table has OTA slots to write an image to.
 static OTA_LAYOUT: AtomicBool = AtomicBool::new(false);
 
-/// The buffers live in a `StaticCell` so they are zero-initialised RAM
-/// rather than 11 KB of image copied in at boot.
-static BUFFERS_CELL: StaticCell<Buffers> = StaticCell::new();
+/// The buffers are a static of zeroes, so RAM the loader clears and not
+/// 11 KB of image copied in at boot, and `init` takes them where they
+/// are: built as a value they were 11 KB of the main task's frame, with
+/// the table's 3 KB beside them (`agents/sizes.md`).
+static BUFFERS_CELL: ConstStaticCell<Buffers> =
+    ConstStaticCell::new(Buffers { table: [0; PARTITION_TABLE_MAX_LEN], sector: Sector([0; SECTOR]), check: Sector([0; SECTOR]) });
 pub(crate) static BUFFERS: Mutex<CriticalSectionRawMutex, Option<&'static mut Buffers>> = Mutex::new(None);
+
+/// The buffers while the boot still has them, `init`'s answer: its
+/// partition table's room is lent to the boot's other readers of the
+/// table (`pack::init`, `storage::Store::open`), which then need none
+/// of their own on the stack. Being the only way to that room, it
+/// makes the order a matter for the compiler: neither can be called
+/// before `init`, and no upload can hold the buffers meanwhile, which
+/// are not in `BUFFERS` until `release`.
+#[must_use = "the uploads have no buffers until `release`"]
+pub struct BootTable(&'static mut Buffers);
+
+impl BootTable {
+    /// Room for the partition table, to read it into.
+    pub(crate) fn table(&mut self) -> &mut [u8; PARTITION_TABLE_MAX_LEN] {
+        &mut self.0.table
+    }
+
+    /// The boot has read what it wanted: the buffers are the uploads'
+    /// from here. Left out, every upload is refused for want of them.
+    pub fn release(self) {
+        match BUFFERS.try_lock() {
+            Ok(mut slot) => *slot = Some(self.0),
+            // Nothing can hold a lock over buffers that are not there.
+            Err(_) => error!("ota: the buffers' lock is held at boot; no uploads until a reset"),
+        }
+    }
+}
 
 /// Read the partition table once, remember the booted and selected
 /// slots, and roll back a new image that has not been confirmed in
@@ -91,10 +121,12 @@ pub(crate) static BUFFERS: Mutex<CriticalSectionRawMutex, Option<&'static mut Bu
 /// `carry::init` and before anything else that can hang, the settings
 /// not yet loaded: a boot is counted from here, and one that ends in a
 /// watchdog reset counts as any other. A rollback resets the chip from
-/// here, with no transfer in flight.
-pub fn init() {
-    let mut table = [0u8; PARTITION_TABLE_MAX_LEN];
-    let booted = match with_flash(|flash| partitions::read_partition_table(flash, &mut table).map(|t| t.booted_partition())) {
+/// here, with no transfer in flight. The answer goes to the table's
+/// other readers and then to `BootTable::release`.
+pub fn init() -> BootTable {
+    let buffers = BUFFERS_CELL.take();
+    let table = &mut buffers.table;
+    let booted = match with_flash(|flash| partitions::read_partition_table(flash, table).map(|t| t.booted_partition())) {
         Ok(Ok(Some(p))) => match p.partition_type() {
             PartitionType::App(sub) => slot_from_subtype(sub),
             _ => Slot::Unknown,
@@ -107,7 +139,7 @@ pub fn init() {
     };
     BOOTED.store(booted as u8, Ordering::Relaxed);
 
-    let (selected, ota_layout) = with_flash(|flash| match OtaUpdater::new(flash, &mut table) {
+    let (selected, ota_layout) = with_flash(|flash| match OtaUpdater::new(flash, table) {
         Ok(mut updater) => (updater.selected_partition().map(slot_from_subtype).unwrap_or(Slot::Unknown), true),
         Err(_) => (Slot::Unknown, false),
     });
@@ -122,7 +154,7 @@ pub fn init() {
     if boots > 0 && ota_layout {
         if boots >= OTA_BOOT_LIMIT {
             error!("ota: image {VERSION} not confirmed after {boots} boots, switching back to the previous slot");
-            let result = with_flash(|flash| OtaUpdater::new(flash, &mut table).and_then(|mut u| u.activate_next_partition()));
+            let result = with_flash(|flash| OtaUpdater::new(flash, table).and_then(|mut u| u.activate_next_partition()));
             match result {
                 Ok(()) => {
                     carry::update(|c| c.ota_boots = 0);
@@ -139,8 +171,7 @@ pub fn init() {
     }
 
     OTA_LAYOUT.store(ota_layout, Ordering::Relaxed);
-    let mut slot = BUFFERS.try_lock().expect("ota buffers lock at init");
-    *slot = Some(BUFFERS_CELL.init_with(|| Buffers { table, sector: Sector([0; SECTOR]), check: Sector([0; SECTOR]) }));
+    BootTable(buffers)
 }
 
 /// The running image has done something useful (a gateway probe

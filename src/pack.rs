@@ -27,7 +27,7 @@ use core::cell::Cell;
 use critical_section::Mutex;
 use embassy_time::{Duration, Instant, Timer};
 use embedded_io_async::Read;
-use esp_bootloader_esp_idf::partitions::{self, PARTITION_TABLE_MAX_LEN};
+use esp_bootloader_esp_idf::partitions;
 use esp_hal::peripherals::MMU_TABLE;
 use log::{error, info, warn};
 
@@ -79,15 +79,18 @@ pub fn room() -> Option<u32> {
 }
 
 /// Find the partition, map it, and put the pack it holds in the melody
-/// table. Call after `storage::init_flash` and before the settings are
-/// loaded, which hold the melody to the table, and before any task runs.
-pub fn init() {
-    let mut table = [0u8; PARTITION_TABLE_MAX_LEN];
-    let found = with_flash(|flash| {
-        partitions::read_partition_table(flash, &mut table)
-            .ok()
-            .and_then(|t| t.iter().find(|p| p.raw_type() == TYPE_DATA && p.label_as_str() == LABEL).map(|p| (p.offset(), p.len())))
-    });
+/// table. Call before the settings are loaded, which hold the melody
+/// to the table, and before any task runs; the partition table is read
+/// into `ota::init`'s room for it.
+pub fn init(boot: &mut ota::BootTable) {
+    let found = {
+        let table = boot.table();
+        with_flash(|flash| {
+            partitions::read_partition_table(flash, table)
+                .ok()
+                .and_then(|t| t.iter().find(|p| p.raw_type() == TYPE_DATA && p.label_as_str() == LABEL).map(|p| (p.offset(), p.len())))
+        })
+    };
     let Some((offset, size)) = found else {
         info!("clips: no `{LABEL}` partition in the table: {} clips built in", melody::CLIP_COUNT);
         return;

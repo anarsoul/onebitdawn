@@ -590,6 +590,48 @@ the stack; `Player::take_ay`'s frame is 1472 bytes.
 Owed: a tune heard on a clock, there being no speaker on the bench
 board; the same for the module player's floor, if it is wanted.
 
+## The boot's 20 KB of stack: the upload's buffers built on it — built and measured on the bare bench board 2026-11-28
+
+The boot went 20 532 bytes deep at every measurement
+(`agents/sizes.md`) and nobody had looked at why. By the
+disassembly (frames and the calls under them): the main task's
+`poll` had a frame of 15 792 bytes, and a read of the flash under
+it, with `esp-storage`'s sector on the stack, is the rest. Of the
+frame, 11 264 bytes were `ota::Buffers` built as a value by
+`ota::init` (inlined) before `StaticCell::init_with` copied it into
+its static, and 3072 the partition table read beside it; the two
+other tables of the boot (`pack::init`, `Store::open`), the `Store`
+and the copies of `Settings` lay over the same bytes.
+
+The frame also hid the running firmware's depth: the stack is
+painted again from inside `main`, under its frame, and the heartbeat
+logs on top of it once a minute, so the 17.0 to 17.7 KB of every
+run was mostly `main` and its log, not the tasks.
+
+Built: `Buffers` is a `ConstStaticCell` of zeroes (still `.bss`)
+that `ota::init` takes in place and reads the table into. It
+answers an `ota::BootTable`, the buffers until `release` puts them
+in `BUFFERS` for the uploads, which lends the table's room to
+`pack::init` and `Store::open` (3 KB each of their own before): the
+only way to that room, so the order of the three is the compiler's
+and nothing at boot can panic over it. A `release` left out is
+uploads refused, not a boot lost. `main`'s frame is 3360 bytes;
+`.stack`, `.rwtext` as they were.
+
+Measured on the bare bench board, against the run of `70a1215`
+the same day with the same load (`agents/sizes.md`): the boot 8100
+bytes for 20 532; 7892 for 16 224 to the reset after an upload of a
+firmware and of a pack, both written and booted; 8764 for 17 568 at
+the deepest in two hours, with no panic, underrun or watchdog trip.
+The two hours were the build before `BootTable` (the same buffers
+through a lock, the boot 8116); the build with it had the boots,
+the two uploads and a firmware refused. The running firmware now
+goes deeper than the boot, and half of the boot's depth is
+`esp-storage`'s sector on the stack under a read.
+
+Owed: the rollback of `ota::init` (the third boot not confirmed)
+and the access point with this build, neither run.
+
 ## Checks still owed
 
 A line is struck or deleted when its check is made or no longer

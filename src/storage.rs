@@ -144,31 +144,34 @@ pub struct Store {
 impl Store {
     /// Read the partition table and open the map over the `nvs` partition.
     /// `None`, with the reason logged, when there is no usable partition;
-    /// settings then live in RAM only. Needs `init_flash` first.
-    pub fn open() -> Option<Store> {
-        let mut table_buf = [0u8; partitions::PARTITION_TABLE_MAX_LEN];
-        let entry = with_flash(|flash| {
-            let table = match partitions::read_partition_table(flash, &mut table_buf) {
-                Ok(t) => t,
-                Err(e) => {
-                    error!("settings: cannot read the partition table: {e:?}");
-                    return None;
+    /// settings then live in RAM only. Needs `init_flash` first; the
+    /// table is read into `ota::init`'s room for it.
+    pub fn open(boot: &mut crate::ota::BootTable) -> Option<Store> {
+        let (offset, len) = {
+            let table_buf = boot.table();
+            with_flash(|flash| {
+                let table = match partitions::read_partition_table(flash, table_buf) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        error!("settings: cannot read the partition table: {e:?}");
+                        return None;
+                    }
+                };
+                match table.find_partition(PartitionType::Data(DataPartitionSubType::Nvs)) {
+                    Ok(Some(e)) => Some((e.offset(), e.len())),
+                    Ok(None) => {
+                        error!("settings: no nvs partition, settings will not persist");
+                        None
+                    }
+                    Err(e) => {
+                        error!("settings: partition table: {e:?}");
+                        None
+                    }
                 }
-            };
-            match table.find_partition(PartitionType::Data(DataPartitionSubType::Nvs)) {
-                Ok(Some(e)) => Some(e),
-                Ok(None) => {
-                    error!("settings: no nvs partition, settings will not persist");
-                    None
-                }
-                Err(e) => {
-                    error!("settings: partition table: {e:?}");
-                    None
-                }
-            }
-        })?;
-        let range = entry.offset()..entry.offset() + entry.len();
-        info!("settings: nvs partition at {:#x}, {} bytes", range.start, entry.len());
+            })
+        }?;
+        let range = offset..offset + len;
+        info!("settings: nvs partition at {:#x}, {} bytes", range.start, len);
         let config = match MapConfig::<AsyncFlash>::try_new(range) {
             Ok(c) => c,
             Err(e) => {

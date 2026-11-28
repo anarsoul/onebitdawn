@@ -179,8 +179,18 @@ saves, MQTT connected; no panic, no underrun, no watchdog trip. The
 figure is 17 016 for the first seven minutes and 17 568 from the
 eighth heartbeat on.
 
-So 71 KB of it is never touched, and the boot is what goes
-deepest; what in the boot does is not looked into. Not seen: the
+With the upload's buffers taken where they are (the same day and
+board, the stack at 89 560 bytes; `ota::BootTable`): the boot 8100,
+7892 to the reset after an upload, and 8764 at the deepest in two
+hours of the same load. Until then `main`'s frame was 15 792 bytes,
+`ota::Buffers` built in it as a value and the partition table
+beside it, and every figure above is that frame with a flash read
+(the boot) or the heartbeat's log (running) on top: the tasks' own
+depth was under it. `main`'s frame is 3360 bytes now.
+
+So 80 KB of it is never touched, and the running firmware goes
+deepest; some 4 KB of either figure is `esp-storage`'s sector on the
+stack under a read of the flash. Not seen: the
 access point, a clip on the line output. A build with the
 feature: `cargo build --release --features stack-watch`; the lines
 are "stack, the boot", "stack, since the boot" in the heartbeat and
@@ -188,7 +198,9 @@ are "stack, the boot", "stack, since the boot" in the heartbeat and
 
 What takes it:
 
-- `ota.rs` holds 11 KB of buffers.
+- `ota.rs` holds 11 KB of buffers, a static `ota::init` takes in
+  place: never build them as a value (`scripts/frames.sh` shows
+  `main`'s frame).
 - `Settings` is a 409-byte record and sits in several task futures:
   the 49-byte timezone rule cost 2.2 KB of stack.
 - One `Response` per listener loop. A second one in another arm of the

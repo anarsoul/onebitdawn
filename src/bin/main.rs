@@ -154,13 +154,17 @@ async fn main(spawner: Spawner) -> ! {
     // With a carried time the clock is known before Wi-Fi is even
     // started, and a rollback's reset carries it on.
     let time_carried = clock::restore_carried();
-    ota::init();
+    // The boot's readers of the partition table share one room for
+    // it, the upload's buffers, which `ota::init` hands out and
+    // `release` gives to the uploads: so the order is the compiler's.
+    let mut boot_table = ota::init();
     #[cfg(feature = "bench-hang")]
     watchdog::bench::at_boot();
     // The clip pack, if the table has a `clips` partition with one in
     // it: before the settings, whose melody is held to the table.
-    pack::init();
-    let mut store = storage::Store::open();
+    pack::init(&mut boot_table);
+    let mut store = storage::Store::open(&mut boot_table);
+    boot_table.release();
     let mut stored = None;
     if let Some(store) = store.as_mut() {
         stored = store.load().await;
