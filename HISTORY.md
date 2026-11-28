@@ -557,7 +557,7 @@ step the build does not offer to the brightest. Not done, for a higher
 ceiling: slew the step over a few frames, and log the reset reason so
 a `SysBrownOut` is told from a panic.
 
-### Hold the self-heal while the alarm rings, and ring for five minutes (after the brightness ceiling) — built, not yet verified on the panel
+### Hold the self-heal while the alarm rings, and ring for five minutes (after the brightness ceiling) — built; the five minutes verified, the hold of a reset not
 
 A self-heal could reset the chip mid-ring, and the grace then rang the
 alarm again; the user also found 120 s too short. `display.rs` owns a
@@ -569,7 +569,8 @@ alarm again; the user also found 120 s too short. `display.rs` owns a
 Owed on the panel: pull the uplink while the alarm rings; the log must
 show `heal: ... alarm ringing, holding the reset`, the ring must go on
 until a press or five minutes, and no second ring after the reset.
-Also: an undismissed alarm stops after five minutes.
+An undismissed alarm stops after five minutes: the soaks' rings, and
+confirmed by the user 2026-11-28.
 
 ### Carry the time across a reset as plain Unix time (after the ring hold) — verified on the bench 2026-10-28 at short uptime; at 4.5 h of uptime in the soak of 2026-11-08
 
@@ -1889,7 +1890,7 @@ byte. Only Synchronization was heard so. `CLIP_WIDE=1` with
 `CLIP_PCM_DUMP` dumps the player's samples as `i16`. The buzzer's
 choice was taken back on 2026-11-16 (the last section here).
 
-### The station picks its access point: the strongest of each scan — built 2026-11-13, not on a clock yet
+### The station picks its access point: the strongest of each scan — built 2026-11-13, verified 2026-11-28
 
 The bench board kept joining a far access point: the driver under
 `ScanMethod::AllChannels` avoids the one that last dropped it. At the
@@ -1902,9 +1903,12 @@ ends in the connect budget's reset.
 
 Owed: on a clock, the log's `candidate` lines, `connecting to … at`
 naming the loudest, `connected to` with that BSSID; with the near
-access point off the next turn names the other.
+access point off the next turn names the other. Paid: the rc6 soak's
+boot after its self-heal took the near access point at −40 with the
+far one at −82 in reach, and the user counts it verified
+(2026-11-28).
 
-### The page split in four: clock, settings, Home Assistant, system — built 2026-11-14, run on test-clock; white-clock, a phone and the access point owed
+### The page split in four: clock, settings, Home Assistant, system — built 2026-11-14, run on test-clock, white-clock and the access point; a phone owed
 
 The user found the one page overloaded. Now `/` (alarm, display,
 status), `/settings`, `/ha` (the broker) and `/system` (upload, token,
@@ -1925,8 +1929,10 @@ access-point button.
 - The token page is linked, the user's decision.
 
 Run on test-clock 2026-11-14 by curl and headless Chromium (DevTools
-protocol, real clicks). Owed: the Access point button, the pages on
-the access point, the no-script Save, white-clock and a phone.
+protocol, real clicks). White-clock (the screenshots) and the access
+point with its button (the install from nothing) since, counted
+verified by the user 2026-11-28. Owed: the no-script Save and a
+phone.
 
 ### Cross-site requests refused: `Host`, `Origin`, no framing — built and run on test-clock 2026-11-14
 
@@ -2001,7 +2007,7 @@ user uploaded the local pack from the page on white-clock
 (`v0.4-34-gd24c81b`) and heard the clips. Owed: the access point, the
 installer's fifth part, the release workflow.
 
-### The thermometer held while Q1 is hot — measured on white-clock 2026-11-14, the hold built and run there 2026-11-15; a short preview and the serial log's lines not yet seen
+### The thermometer held while Q1 is hot — measured on white-clock 2026-11-14, the hold built and run there 2026-11-15; verified by the user 2026-11-28
 
 With the buzzer mod (flyback diode, R5 5.1 k, 32 Ω coil) Q1, next to
 the NTC, heats while a clip plays through the PDM converter; not on
@@ -2017,8 +2023,8 @@ published reading is held for four times what was played, two minutes
 at least and twenty at most, plays adding up; the NTC's average runs
 on underneath, and a reset loses the hold. Only the five-minute case
 was measured: the reading stayed 24.1 until 1200 s after the ring
-(`v0.4-36-g7b0e0c6-dirty`). Owed: the log's `held` and `released`
-lines, a short preview's hold, a reset during a hold, whether a stock
+(`v0.4-36-g7b0e0c6-dirty`). The hold was checked by the user since
+(2026-11-28). Not looked at: a reset during a hold, whether a stock
 board heats. Not explained: more sample-to-sample jitter (0.1 to 0.3)
 than in the first run.
 
@@ -2138,7 +2144,7 @@ still plays. PT3 and XM modules are not packed: the player walks
 pointers and would need the module in RAM. A firmware older than
 these plays such a clip as noise.
 
-### PCM clips at half the flash: IMA ADPCM, `ADP1` — built 2026-11-16, heard by the user on white-clock and a speaker; the buzzer through the clock's own decoder not yet
+### PCM clips at half the flash: IMA ADPCM, `ADP1` — built 2026-11-16, heard by the user on white-clock, a speaker and a buzzer
 
 References do nothing for PCM (lz4 under 1 %, xz 6 %): the samples
 are near noise. IMA ADPCM at 4 bits is 2:1 with the error about 18 dB
@@ -2151,7 +2157,8 @@ ima -r 16000 -c 1 -`). `core/src/adpcm.rs` decodes;
 coder; sox's own is 4 dB worse); `wav2pcm.sh` writes `.adp`. Futurama
 is ADPCM in the local packs (221 109 bytes for 442 209). On
 test-clock the decoder cost 0.6 % of the processor, no underruns. An
-older firmware plays it as noise. Owed: heard on a buzzer.
+older firmware plays it as noise. Heard on a buzzer since (the user,
+2026-11-28).
 
 ### The PT3 clips' limiter: the buzzer's as the speaker's, the speaker's to be made gentler — built 2026-11-16, `--knee 37 --drive 150` chosen by the user on test-clock's speaker; heard 2026-11-17
 
@@ -2366,10 +2373,11 @@ answering (worst 360 ms), the watchdog's longest feed gap unchanged.
 The user kept the 31 250 variant over a 16 kHz one. `packs/local.sh`
 makes the local packs.
 
-Not done: the clip as an alarm ringing five minutes at half the
-processor; the version line lacking `-dirty` for a changed tree.
+Alarms of modules as dear rang to the time-out since ("32 channels",
+2026-11-27; counted verified by the user 2026-11-28). Not done: the
+version line lacking `-dirty` for a changed tree.
 
-## A pack maker for users: one command and one web page — built and verified by the user on white-clock 2026-11-19; the release workflow not run
+## A pack maker for users: one command and one web page — built and verified by the user on white-clock 2026-11-19; in the `v0.5` release
 
 Before the project is announced the user wanted one command taking
 `.pt3`, `.sid`, `.wav`, `.mod`, `.xm`, `.s3m` and a web page doing
@@ -2408,8 +2416,10 @@ random programs; the page's pack identical to the command's.
 clipped on white-clock; by the user's ear they are `flat`
 (`sid::FLAT`) with `highpass=150,passes=2`.
 
-Verified by the user on white-clock, speaker and buzzer. Owed: the
-release workflow has not run (`PLAN.md`, "Checks still owed").
+Verified by the user on white-clock, speaker and buzzer, the command
+included (2026-11-28). The release
+workflow ran with `v0.5` (2026-11-28): the command for the three
+systems is on the release.
 
 ## The alarm sound is kept by its name, and an older record written again at the first boot — built 2026-11-19, run on test-clock, verified by the user on white-clock the same day
 
@@ -2790,7 +2800,7 @@ The user found Crush odd. Against openmpt123 (mono, 31 250 Hz;
 Halftime and Keygen, which the fixes change, were heard by the user
 in both packs on test-clock, 2026-11-22 and 23.
 
-## A MOD converter, and Elysium the default pack's fifth clip — built 2026-11-18; Elysium withdrawn 2026-11-19, the converter not yet heard
+## A MOD converter, and Elysium the default pack's fifth clip — built 2026-11-18; Elysium withdrawn 2026-11-19; the converter heard by the user since
 
 `scripts/mod2xm.py`, at the user's request, makes an XM of a `.mod`
 for `xm2clip.py`; the player is untouched. A period is the nearest
@@ -2807,7 +2817,7 @@ pack's fifth clip for a day; its licence would have made the default
 pack non-commercial. The user withdrew it 2026-11-19 to the ignored
 `xm/`; the pack is the four again.
 
-Owed: the converter heard on a clock, with any module.
+The converter was heard on a clock since (the user, 2026-11-28).
 
 ## Two modules of our own: Grieg's Morning and In the Hall of the Mountain King — built 2026-11-19, three in the default pack; heard by the user on a buzzer and a speaker
 
@@ -3013,7 +3023,7 @@ pack, at upload and at boot.
 
 Owed: on a clock, a pack with a clip of an unknown version: the
 upload's answer, the boot's log line, the Clips page, the list of
-sounds. The user's word on which branch takes it.
+sounds. It went to `master` and is in v0.5.
 
 ## "Starlight & Aurora" clicks on a speaker: the limiter off, its knee from 12 to 64; its hiss is the transistor's stage — built 2026-11-20, heard on test-clock and white-clock
 
@@ -3354,9 +3364,10 @@ went from 8032 to 9092 bytes, the main stack from 33 648 to 32 472.
    attribute is in `PLAN.md`'s "Planned, not built" until it is
    stable.
 
-Owed: a SID tune, which ends in the same shaper, run on a board; the
-deepest stack use measured again after the render into the chunk; the
-figures on a clock with a panel; the pack maker's page tried in a
+A SID tune, which ends in the same shaper, was heard by the user
+since (2026-11-28). Owed: the figures on a clock with a panel (the deepest stack use was measured
+again on 2026-11-27, in "32 channels" below: 17 340 and 17 656
+bytes); the pack maker's page tried in a
 browser with the new converter rule, unless the page's player heard
 on 2026-11-24 (`knee=auto`, in `PLAN.md`) counts.
 
@@ -3471,7 +3482,8 @@ feature (the user).
 The notes were written without being heard, so the tune, its levels
 and the limiter's settings are the user's ear's to judge. The
 speaker's pack was written to white-clock and the user had it
-committed after; what was heard is not recorded.
+committed after; the user counts it verified (2026-11-28), and it is
+in v0.5.
 
 ## Trantor out of the default pack — built 2026-11-25, on the host
 
@@ -3535,8 +3547,9 @@ with the converter's change the clip needs to be played whole.
 - The default pack is eight clips, 697 KB, and the speaker's nine,
   919 KB as master makes it.
 - Heard and passed on white-clock in the speaker's pack, over a build
-  of `next`. Owed: the buzzer's pack on a clock, and the `clip:` line
-  for underruns at 18 channels.
+  of `next`. No underruns on `another-bench` in either default pack
+  (2026-11-27, the effects' run). Owed: the buzzer's pack heard on a
+  clock.
 
 ## The module player's effect R — built 2026-11-26, on `next`; held to openmpt123 on the host, heard on white-clock 2026-11-27
 

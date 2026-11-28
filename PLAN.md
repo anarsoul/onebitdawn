@@ -15,8 +15,8 @@ so far. `ARCHITECTURE.md` is the firmware as it is.
 - [x] Pictures of the board with the buzzer mod, in `pics/` (the
   user, 2026-11-17), retaken without RBE and the BAT42, which the
   scope showed change nothing: the mod is the diode and R5.
-- [ ] `CHANGELOG.md`: `[Unreleased]` made the version's section, the
-  compare links under it.
+- [x] `CHANGELOG.md`: `[0.5]` is the version's section, the compare
+  links under it (2026-11-28).
 - [x] An install of an image with no token, the access point's setup,
   then a token set with the PIN: test-clock, 2026-11-17 ("An install
   from nothing" in `HISTORY.md`). The web installer itself is the last item's.
@@ -28,9 +28,10 @@ so far. `ARCHITECTURE.md` is the firmware as it is.
 - [x] A pack maker a user can use, one command and one web page:
   tried by the user on white-clock 2026-11-19. Its release builds run
   with the tag.
-- [ ] The annotated tag; then the release's three files and one
-  install from the live page, since the workflow has not run with the
-  pack and the new names.
+- [x] The annotated tag: `v0.5`, 2026-11-28, and the workflow's
+  release with the image, the update, both packs, the licences and
+  the pack maker for three systems.
+- [ ] One install from the live page.
 
 ## Planned, not built
 
@@ -594,36 +595,24 @@ board; the same for the module player's floor, if it is wanted.
 A line is struck or deleted when its check is made or no longer
 wanted, with the result put in the section.
 
-- The pack maker (2026-11-19): the command in a user's hands.
-
 Sections in `HISTORY.md`, by title, with what each still owes (read
 again against the sections on 2026-11-24, when both files were
 condensed and the built sections moved there):
 
 - **Hold the self-heal while the alarm rings, and ring for five
-  minutes** — built, not verified on the panel.
+  minutes** — the uplink pulled while the alarm rings.
 - **Codex review of 2026-11-07: eleven findings fixed** — released as
   v0.3 and soaked; the fixes' own checks owed.
 - **Web flasher and releases** — an install from the browser.
 - **Timezone rules: POSIX TZ strings and daylight saving** — the
   panel, a real transition, the page on a phone.
-- **The station picks its access point: the strongest of each scan**
-  — built 2026-11-13, not on a clock yet.
-- **The page split in four** — white-clock, a phone and the access
-  point.
-- **The thermometer held while Q1 is hot** — a short preview and the
-  serial log's lines.
-- **PCM clips at half the flash: IMA ADPCM, `ADP1`** — the buzzer
-  through the clock's own decoder.
-- **A clip of a version no player reads is refused** — no upload of
-  such a pack tried on a clock.
+- **The page split in four** — a phone, and Save with no script.
 - **A watchdog** — on a clock with a panel (soaked 24 h on the bare
   bench board 2026-11-19, longest feed gap 1180 ms); a preview while
   the clips are under suspicion, a pack upload's clearing of it, and
   `clips_paused` seen in Home Assistant.
-- **Sixteen channels for the module player** — the 31 250 clip as a
-  ringing alarm for five minutes; the version line of a changed
-  tree's build lacks `-dirty`.
+- **Sixteen channels for the module player** — the version line of a
+  changed tree's build lacks `-dirty`.
 
 - **An install from nothing on the bench, access point included** —
   the buttons (the 10 s hold, the IP display), the panel (`AP`, the
@@ -631,10 +620,8 @@ condensed and the built sections moved there):
 - **The install run's findings fixed** — the forms from a phone.
 - **A preview never interrupts the alarm** — the ear, the page's own
   buttons, a press ending the ring.
-- **A MOD converter** — heard on a clock, with any module.
 - **A pack's clip this firmware does not play is skipped** — on a
-  clock, a pack with a clip of an unknown version; the user's word on
-  which branch takes it.
+  clock, a pack with a clip of an unknown version (it is in v0.5).
 - **"Starlight & Aurora" clicks on a speaker** — a stock buzzer at
   128 bits a sample and 31 250 Hz.
 - **The installer asks: buzzer or speaker** — an install of each
@@ -642,16 +629,12 @@ condensed and the built sections moved there):
 - **16 bits in 8 by prediction** — a sound file made with the
   defaults on a clock; a module with 9xx on a 16-bit sample played
   on a clock; the 4-bit residuals weighed.
-- **The module player's cost** — a SID tune on a board; the deepest
-  stack use after the render into the chunk; the figures on a clock
-  with a panel.
+- **The module player's cost** — the figures on a clock with a
+  panel.
 - **A 24 h soak of the v0.5-rc6 release** — the uploads the soak of
   2026-11-18 ended with.
-- **A keygen-style tune of our own for the alarm, "Serial Dawn"** —
-  the user's ear on the tune, its levels and the limiter's settings.
 - **n1k-o's "lerka" the default pack's third clip, "Lera"** — the
-  buzzer's pack on a clock; the `clip:` line for underruns at 18
-  channels.
+  buzzer's pack heard on a clock.
 
 ## Review backlog
 
@@ -683,11 +666,10 @@ Bugs, in rough order of value:
   wanted: `with_timeout(PROBE_PERIOD, wait_config_up())`, a period
   with the link up and no address scored as a lost ping, and the
   streak logic moved into `core` under test.
-- **`POST /play` during an alarm silences it.** `buzzer_task`'s
-  `Ring` loop breaks on any command, `Preview` plays once and waits,
-  and the display re-issues `ring` only on the ringing edge. Fix:
-  ignore `Preview` while ringing, or return to the ring loop after
-  it.
+- ~~**`POST /play` during an alarm silences it.**~~ Fixed
+  2026-11-17: `buzzer::preview` and `stop_preview` do nothing while
+  the alarm rings ("A preview never interrupts the alarm" in
+  `HISTORY.md`).
 
 Gaps:
 
