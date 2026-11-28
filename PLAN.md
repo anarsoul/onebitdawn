@@ -523,9 +523,16 @@ give each chip the frames its module gives alone, in all 33. On the
 host two chips cost 1.8 to 2.1 times one. 702 bytes of `.text`;
 `.rwtext` and `.stack` as they were.
 
-Owed: a tune heard, on the buzzer and on a speaker: the three
-quarters are a figure reasoned, not heard. The processor's share and
-the check for stutter are the next section's.
+The three quarters are a figure reasoned: zxtune halves the sum. For
+a speaker it matters little, the maker's `knee=auto` fitting the knee
+to whatever the mix is: over the 33 tunes the limiter holds the gain
+down 0.9 % of the time at most, under 0.5 % in most, and the mix of
+the four it works hardest in peaks under one chip's full level. Those
+four, as the amplifier's clips on white-clock, the user heard as fine
+at a first listen (2026-11-28).
+
+Owed: a longer listen on the speaker, and a tune on the buzzer. The
+processor's share and the check for stutter are the next section's.
 
 ## The AY's cost a sample — built 2026-11-28, on `next`; measured on the bare bench board, not heard
 
