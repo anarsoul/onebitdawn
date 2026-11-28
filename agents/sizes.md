@@ -170,6 +170,15 @@ same day and board, the stack at 91 624 bytes): the boot 20 532, and
 time-out on the modules, 44 previews, the pages, `/api` and an mDNS
 lookup four times a minute, 12 saves, MQTT connected.
 
+With TurboSound in the PT3 player (2026-11-28, the same board, the
+stack at 89 552 bytes, the pack of eight PT3 clips, tunes of two
+chips among them): the boot 20 532, and 17 568 at the deepest in two
+hours of four alarms rung to the time-out on those clips, 51
+previews, the pages, `/api` and two mDNS lookups twice a minute, 13
+saves, MQTT connected; no panic, no underrun, no watchdog trip. The
+figure is 17 016 for the first seven minutes and 17 568 from the
+eighth heartbeat on.
+
 So 71 KB of it is never touched, and the boot is what goes
 deepest; what in the boot does is not looked into. Not seen: the
 access point, a clip on the line output. A build with the
