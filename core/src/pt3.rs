@@ -19,18 +19,28 @@
 //! Played: Pro Tracker 3.x and Vortex Tracker II modules for one chip;
 //! every pattern code and the effects (tone slide, portamento, sample
 //! and ornament offsets, the on/off vibrato, envelope slide, tempo),
-//! with the tone and volume tables of the module's version. Not
-//! played: TurboSound, a module for two chips.
+//! with the tone and volume tables of the module's version; and a
+//! TurboSound tune as Vortex Tracker writes it, two modules for two
+//! chips, each played by itself (`TURBO_MAGIC`). Not played: Pro
+//! Tracker 3.7's own TurboSound, one module whose patterns the second
+//! chip plays mirrored.
 //!
 //! A read past the module's end is nought and a row ends where the
 //! module does, so a broken module is wrong notes and never a hang.
 
-use crate::ay::{Chip, Parts, TICK};
+use crate::ay::{self, Chip, Pace, Parts, TICK};
 use crate::clip::{FAST_HZ, PCM_HZ};
 use crate::shape::Shaper;
 
 /// The first bytes of a converted tune.
 pub const MAGIC: &[u8; 4] = b"PT31";
+/// And of a TurboSound one, for two chips: the same header, then the
+/// file as Vortex Tracker writes it, two modules and a footer of
+/// `FOOTER` bytes (`PT3!`, the first's size, `PT3!`, the second's,
+/// `02TS`). A version of its own, so that a firmware with one chip
+/// does not play half a tune.
+pub const TURBO_MAGIC: &[u8; 4] = b"PT32";
+const FOOTER: usize = 16;
 /// The header: magic; flags (`FINE`, `AFRESH`, `FAST`, `FLAT`, and the limiter's
 /// knee in the top four bits, `KNEES`); the limiter's drive
 /// and release (0 for the shaper's own) and how many times the
@@ -203,7 +213,12 @@ const VOLUME: [[u8; 16]; 16] = {
 
 /// Whether `data` is a converted PT3 module.
 pub const fn is_tune(data: &[u8]) -> bool {
-    data.len() >= HEADER + ORDER && data[0] == MAGIC[0] && data[1] == MAGIC[1] && data[2] == MAGIC[2] && data[3] == MAGIC[3]
+    data.len() >= HEADER + ORDER && data[0] == MAGIC[0] && data[1] == MAGIC[1] && data[2] == MAGIC[2] && (data[3] == MAGIC[3] || data[3] == TURBO_MAGIC[3])
+}
+
+/// Whether a converted tune is a TurboSound one.
+pub const fn is_turbo(data: &[u8]) -> bool {
+    is_tune(data) && data[3] == TURBO_MAGIC[3]
 }
 
 /// How long the tune plays once, as the converter worked it out.
@@ -320,10 +335,9 @@ impl Channel {
     }
 }
 
-/// A tune being played.
-pub struct Tune<'a> {
-    /// The clip, and the module in it.
-    d: &'a [u8],
+/// One module being played on its chip: all a tune is, but for a
+/// TurboSound one, which is two of them side by side.
+struct Voice<'a> {
     m: &'a [u8],
     /// The module's version digit, 6 where it has none (Vortex Tracker).
     version: u8,
@@ -345,6 +359,19 @@ pub struct Tune<'a> {
     env_in: i8,
     /// The envelope's shape, in a frame where the pattern set it.
     shape: Option<u8>,
+    /// Where the low-pass over the noise is, 65536 for the noise's bit
+    /// set all the time.
+    noise_mean: i32,
+    chip: Chip,
+}
+
+/// A tune being played.
+pub struct Tune<'a> {
+    /// The clip.
+    d: &'a [u8],
+    /// The module, or a TurboSound tune's two; how many there are.
+    voice: [Voice<'a>; 2],
+    voices: usize,
     /// Ticks to the next frame and what is left of a tick, in clock
     /// cycles; the cycles a frame.
     frame_left: u32,
@@ -352,21 +379,68 @@ pub struct Tune<'a> {
     frame: u32,
     /// Clock cycles a second, and what a sample's ticks left over, in
     /// cycles times the samples a second; those.
+    #[cfg_attr(not(any(test, feature = "seek")), allow(dead_code))]
     clock: u32,
     sample_part: u32,
     rate: u32,
-    /// The low-pass over the noise: its step in 256ths, and where it
-    /// is, 65536 for the noise's bit set all the time.
+    /// A sample's ticks: the whole ones of the clock's cycles a sample,
+    /// and the cycles over, which add up to one more now and then.
+    ticks: u32,
+    ticks_over: u32,
+    /// The low-pass over the noise: its step in 256ths.
     noise_step: i32,
-    noise_mean: i32,
     /// For a `FLAT` clip: the shift its mean is tracked with, and the
     /// mean times two to that.
     mean_shift: Option<u32>,
     mean: i32,
     looping: bool,
     ended: bool,
-    chip: Chip,
     shaper: Shaper,
+    /// Samples made a run at a time and not taken yet (`block`):
+    /// those from `taken` to `made`.
+    run: [i16; BLOCK],
+    made: u8,
+    taken: u8,
+}
+
+/// A sum over a sample's ticks made its mean: by `ay::mean`, or by a
+/// division for a count of ticks that has no inverse there.
+struct Over {
+    ticks: u32,
+    inverse: u32,
+}
+
+impl Over {
+    #[inline(always)]
+    fn new(ticks: u32) -> Self {
+        Self { ticks, inverse: ay::inverse(ticks) }
+    }
+
+    #[inline(always)]
+    fn of(&self, sum: u32) -> u32 {
+        if self.inverse == 0 { sum / self.ticks.max(1) } else { ay::mean(sum, self.inverse) }
+    }
+}
+
+/// Samples made at a go (`Tune::block`).
+const BLOCK: usize = 32;
+
+/// A clip's modules: the one, or the two of a TurboSound tune if its
+/// footer adds up. One that does not is the first module alone, to
+/// its footer or to the clip's end.
+fn modules(data: &[u8]) -> (&[u8], Option<&[u8]>) {
+    let body = data.get(HEADER..).unwrap_or(&[]);
+    if !is_turbo(data) || body.len() < FOOTER {
+        return (body, None);
+    }
+    let footer = body.len() - FOOTER;
+    let (first, second) = (word(body, footer + 4) as usize, word(body, footer + 10) as usize);
+    let marked = body[footer..footer + 4] == *b"PT3!" && body[footer + 6..footer + 10] == *b"PT3!" && body[footer + 12..] == *b"02TS";
+    if marked && first + second == footer && first > ORDER && second > ORDER {
+        (&body[..first], Some(&body[first..footer]))
+    } else {
+        (&body[..footer], None)
+    }
 }
 
 impl<'a> Tune<'a> {
@@ -380,16 +454,203 @@ impl<'a> Tune<'a> {
     /// The tune before `start`, as `xm::Tune::bare` is and for the
     /// same reason: `clip::Player` starts it where it stays.
     pub(crate) fn bare(data: &'a [u8]) -> Self {
-        let m = data.get(HEADER..).unwrap_or(&[]);
+        let (first, second) = modules(data);
+        let fast = byte(data, 4) & FAST != 0;
+        let flat = byte(data, 4) & FLAT != 0;
+        let fine = byte(data, 4) & FINE != 0;
+        let clock = long(data, 8).clamp(500_000, 4_000_000);
+        let rate = if fast { FAST_HZ } else { RATE };
+        Self {
+            d: data,
+            voice: [Voice::bare(first, fine), Voice::bare(second.unwrap_or(&[]), fine)],
+            voices: 1 + second.is_some() as usize,
+            frame_left: 0,
+            frame_part: 0,
+            // Held to what a machine could have, so that a broken
+            // header is a wrong tempo or pitch and not an endless loop.
+            frame: long(data, 16).clamp(1024, 1 << 24),
+            clock,
+            sample_part: 0,
+            rate,
+            ticks: clock / (TICK * rate),
+            ticks_over: clock % (TICK * rate),
+            noise_step: byte(data, 39) as i32,
+            mean_shift: flat.then_some(MEAN_SHIFT + fast as u32),
+            mean: 0,
+            looping: false,
+            ended: byte(first, POSITIONS) == 0,
+            run: [0; BLOCK],
+            made: 0,
+            taken: 0,
+            shaper: Shaper::new(byte(data, 5), byte(data, 6), 1 + fast as u32, core::array::from_fn(|i| word(data, 28 + 2 * i) as i16), byte(data, 7), true, if flat { FLAT_KNEE } else { KNEES[(byte(data, 4) >> 4) as usize] }),
+        }
+    }
+
+    /// The players and the chips as a tune finds them.
+    pub(crate) fn start(&mut self) {
+        let (fine, noise) = (byte(self.d, 4) & FINE != 0, byte(self.d, 38));
+        for voice in &mut self.voice[..self.voices] {
+            voice.start(fine, noise);
+        }
+    }
+
+    /// Play the tune round and round, as its header says to, or once.
+    pub fn set_looping(&mut self, looping: bool) {
+        self.looping = looping;
+    }
+
+    /// Samples a second `next_sample` gives.
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// The next sample, as `xm::Tune::next_sample` gives them; `None`
+    /// when the tune has ended.
+    pub fn next_sample(&mut self) -> Option<i16> {
+        if self.taken < self.made {
+            self.taken += 1;
+            return Some(self.run[self.taken as usize - 1]);
+        }
+        let mut mix = self.next_mix()?;
+        if let Some(shift) = self.mean_shift {
+            self.mean += mix - (self.mean >> shift);
+            mix -= self.mean >> shift;
+        }
+        Some(self.shaper.run(mix))
+    }
+
+    /// The samples to come that are made already, making some if none
+    /// are and there are any to make a run at a time: those whose
+    /// ticks are all within the frame the tune is in. The registers
+    /// stand for a frame, so its samples come of one tight loop over
+    /// each chip (`Chip::render`) and are what `next_sample` gives,
+    /// which is some hundreds of instructions a sample before a chip
+    /// has done anything. None at a frame's last sample, at the tune's
+    /// end or with the noise low-passed: `next_sample` is then the
+    /// way on. `taken` says how many of them were used.
+    #[inline(never)]
+    pub fn block(&mut self) -> &[i16] {
+        if self.taken == self.made {
+            self.taken = 0;
+            self.made = self.render() as u8;
+        }
+        &self.run[self.taken as usize..self.made as usize]
+    }
+
+    /// That many of `block`'s samples are used.
+    pub fn taken(&mut self, n: usize) {
+        self.taken = (self.taken as usize + n).min(self.made as usize) as u8;
+    }
+
+    /// A run of samples into `run`: how many.
+    fn render(&mut self) -> usize {
+        if self.ended || self.noise_step != 0 || ay::inverse(self.ticks) == 0 || ay::inverse(self.ticks + 1) == 0 {
+            return 0;
+        }
+        let pace = Pace { ticks: self.ticks, over: self.ticks_over, per: TICK * self.rate, part: self.sample_part };
+        let mut mix = [0i32; BLOCK];
+        let (mut made, mut ticks, mut after) = (0, 0, pace);
+        for (v, voice) in self.voice[..self.voices].iter_mut().enumerate() {
+            after = pace;
+            (made, ticks) = voice.chip.render(&mut mix, &mut after, self.frame_left, v != 0);
+        }
+        self.sample_part = after.part;
+        self.frame_left -= ticks;
+        for (out, &level) in self.run.iter_mut().zip(&mix[..made]) {
+            let mut mix = if self.voices == 2 { level * 3 / 4 } else { level };
+            if let Some(shift) = self.mean_shift {
+                self.mean += mix - (self.mean >> shift);
+                mix -= self.mean >> shift;
+            }
+            *out = self.shaper.run(mix);
+        }
+        made
+    }
+
+    /// The chips' output for one sample, before the shaping: the mean
+    /// over the sample's ticks, of one chip or of two at three
+    /// quarters of their sum (six channels that have nothing to do
+    /// with one another are 3 dB over three, not 6).
+    fn next_mix(&mut self) -> Option<i32> {
+        // The clock's cycles a sample over a tick's, with no division:
+        // what is left over is less than one sample's ticks' worth.
+        let per = TICK * self.rate;
+        self.sample_part += self.ticks_over;
+        let mut ticks = self.ticks;
+        if self.sample_part >= per {
+            self.sample_part -= per;
+            ticks += 1;
+        }
+        let (mut sums, mut left) = ([Parts::default(); 2], ticks);
+        while left > 0 {
+            if self.frame_left == 0 {
+                self.next_frame(true);
+                if self.ended {
+                    return None;
+                }
+                self.frame_part += self.frame;
+                self.frame_left = self.frame_part / TICK;
+                self.frame_part %= TICK;
+            }
+            let n = left.min(self.frame_left);
+            for (voice, sum) in self.voice[..self.voices].iter_mut().zip(&mut sums) {
+                let parts = voice.chip.run_parts(n);
+                sum.plain += parts.plain;
+                sum.noisy += parts.noisy;
+                sum.open += parts.open;
+                sum.noise += parts.noise;
+            }
+            left -= n;
+            self.frame_left -= n;
+        }
+        let mut mix = 0;
+        let over = Over::new(ticks);
+        for (voice, sum) in self.voice[..self.voices].iter_mut().zip(&sums) {
+            let mut noisy = over.of(sum.noisy) as i32;
+            if self.noise_step != 0 {
+                // The noise alone is low-passed, as the part of the sample
+                // its bit was set for, and the channels that listen to it
+                // are their tones and levels times that: a tone under a
+                // drum's noise keeps its edges.
+                let set = over.of(sum.noise * 65_536) as i32;
+                voice.noise_mean += ((set - voice.noise_mean) * self.noise_step) >> 8;
+                noisy = ((over.of(sum.open) as i64 * voice.noise_mean as i64) >> 16) as i32;
+            }
+            mix += over.of(sum.plain) as i32 + noisy;
+        }
+        Some(if self.voices == 2 { mix * 3 / 4 } else { mix })
+    }
+
+    /// A frame begins, for each module. The tune is as long as its
+    /// first: at that one's end it ends, or goes round, the second
+    /// wherever it is; started afresh, both start. The second goes
+    /// round by itself. `first` unless this is the tune starting
+    /// afresh within the frame that found its end.
+    fn next_frame(&mut self, first: bool) {
+        let afresh = byte(self.d, 4) & AFRESH != 0;
+        if !self.voice[0].frame(self.looping && !afresh) {
+            if !self.looping || !first {
+                self.ended = true;
+                return;
+            }
+            self.start();
+            return self.next_frame(false);
+        }
+        if self.voices == 2 {
+            self.voice[1].frame(true);
+        }
+    }
+}
+
+impl<'a> Voice<'a> {
+    /// The module before `start`.
+    fn bare(m: &'a [u8], fine: bool) -> Self {
         let version = match byte(m, VERSION) {
             digit @ b'0'..=b'9' => digit - b'0',
             _ => 6,
         };
         let old = version <= 3;
-        let fast = byte(data, 4) & FAST != 0;
-        let flat = byte(data, 4) & FLAT != 0;
         Self {
-            d: data,
             m,
             version,
             tones: match (byte(m, TABLE), old) {
@@ -413,30 +674,17 @@ impl<'a> Tune<'a> {
             env_every: 0,
             env_in: 0,
             shape: None,
-            frame_left: 0,
-            frame_part: 0,
-            // Held to what a machine could have, so that a broken
-            // header is a wrong tempo or pitch and not an endless loop.
-            frame: long(data, 16).clamp(1024, 1 << 24),
-            clock: long(data, 8).clamp(500_000, 4_000_000),
-            sample_part: 0,
-            rate: if fast { FAST_HZ } else { RATE },
-            noise_step: byte(data, 39) as i32,
             noise_mean: 0,
-            mean_shift: flat.then_some(MEAN_SHIFT + fast as u32),
-            mean: 0,
-            looping: false,
-            ended: byte(m, POSITIONS) == 0,
-            chip: Chip::new(byte(data, 4) & FINE != 0),
-            shaper: Shaper::new(byte(data, 5), byte(data, 6), 1 + fast as u32, core::array::from_fn(|i| word(data, 28 + 2 * i) as i16), byte(data, 7), true, if flat { FLAT_KNEE } else { KNEES[(byte(data, 4) >> 4) as usize] }),
+            chip: Chip::new(fine),
         }
     }
 
-    /// The player and the chip as a tune finds them.
-    pub(crate) fn start(&mut self) {
+    /// The player and the chip as a tune finds them: a YM2149 if
+    /// `fine`, the noise mixed at `noise` sixteenths (0 for all).
+    fn start(&mut self, fine: bool, noise: u8) {
         let m = self.m;
-        self.chip = Chip::new(byte(self.d, 4) & FINE != 0);
-        self.chip.set_noise_level(match byte(self.d, 38) {
+        self.chip = Chip::new(fine);
+        self.chip.set_noise_level(match noise {
             0 => 16,
             level => level,
         });
@@ -463,71 +711,12 @@ impl<'a> Tune<'a> {
         }
     }
 
-    /// Play the tune round and round, as its header says to, or once.
-    pub fn set_looping(&mut self, looping: bool) {
-        self.looping = looping;
-    }
-
-    /// Samples a second `next_sample` gives.
-    pub fn rate(&self) -> u32 {
-        self.rate
-    }
-
-    /// The next sample, as `xm::Tune::next_sample` gives them; `None`
-    /// when the tune has ended.
-    pub fn next_sample(&mut self) -> Option<i16> {
-        let mut mix = self.next_mix()?;
-        if let Some(shift) = self.mean_shift {
-            self.mean += mix - (self.mean >> shift);
-            mix -= self.mean >> shift;
-        }
-        Some(self.shaper.run(mix))
-    }
-
-    /// The chip's output for one sample, before the shaping: its mean
-    /// over the sample's ticks.
-    fn next_mix(&mut self) -> Option<i32> {
-        self.sample_part += self.clock;
-        let ticks = self.sample_part / (TICK * self.rate);
-        self.sample_part %= TICK * self.rate;
-        let (mut sum, mut left) = (Parts::default(), ticks);
-        while left > 0 {
-            if self.frame_left == 0 {
-                self.next_frame(true);
-                if self.ended {
-                    return None;
-                }
-                self.frame_part += self.frame;
-                self.frame_left = self.frame_part / TICK;
-                self.frame_part %= TICK;
-            }
-            let n = left.min(self.frame_left);
-            let parts = self.chip.run_parts(n);
-            sum.plain += parts.plain;
-            sum.noisy += parts.noisy;
-            sum.open += parts.open;
-            sum.noise += parts.noise;
-            left -= n;
-            self.frame_left -= n;
-        }
-        let mut noisy = (sum.noisy / ticks) as i32;
-        if self.noise_step != 0 {
-            // The noise alone is low-passed, as the part of the sample
-            // its bit was set for, and the channels that listen to it
-            // are their tones and levels times that: a tone under a
-            // drum's noise keeps its edges.
-            let set = (sum.noise * 65_536 / ticks) as i32;
-            self.noise_mean += ((set - self.noise_mean) * self.noise_step) >> 8;
-            noisy = (((sum.open / ticks) as i64 * self.noise_mean as i64) >> 16) as i32;
-        }
-        Some((sum.plain / ticks) as i32 + noisy)
-    }
-
     /// A frame begins: the patterns' next row if it is time for one,
     /// then every channel's sample and ornament a line on, and the
-    /// registers. `first` unless this is the tune starting afresh
-    /// within the frame that found its end.
-    fn next_frame(&mut self, first: bool) {
+    /// registers. Past the last position the module goes round to the
+    /// one it names if it is to `wrap`; if not, nothing is done and
+    /// the answer is `false`.
+    fn frame(&mut self, wrap: bool) -> bool {
         self.shape = None;
         self.delay_left = self.delay_left.wrapping_sub(1);
         if self.delay_left == 0 {
@@ -541,14 +730,8 @@ impl<'a> Tune<'a> {
                 if c == 0 && byte(self.m, self.channel[0].at) == 0 {
                     self.position = self.position.wrapping_add(1);
                     if self.position >= byte(self.m, POSITIONS) {
-                        let afresh = byte(self.d, 4) & AFRESH != 0;
-                        if !self.looping || (afresh && !first) {
-                            self.ended = true;
-                            return;
-                        }
-                        if afresh {
-                            self.start();
-                            return self.next_frame(false);
+                        if !wrap {
+                            return false;
                         }
                         self.position = byte(self.m, LOOP);
                     }
@@ -582,6 +765,16 @@ impl<'a> Tune<'a> {
                 self.env_slide = self.env_slide.wrapping_add(self.env_step);
             }
         }
+        true
+    }
+
+    /// The frame's registers as the chip was given them, with 255 for
+    /// a shape not written.
+    #[cfg(any(test, feature = "dump"))]
+    fn registers(&self) -> [u8; 14] {
+        let mut frame: [u8; 14] = core::array::from_fn(|r| self.chip.register(r as u8));
+        frame[13] = self.shape.unwrap_or(0xFF);
+        frame
     }
 
     /// The pattern sets the envelope: its shape, and its period from
@@ -829,16 +1022,22 @@ impl<'a> Tune<'a> {
 impl Tune<'_> {
     /// The tune `samples` samples on with none of them made, as
     /// `xm::Tune::skip`: how many it was, fewer if the tune ended.
-    /// The frames are run as ever, the chip's counters moved a frame
-    /// at a time (`Chip::pass`). What the chip gives after it is what
-    /// it gives played to there; the noise's low-pass, the mean and
+    /// The frames are run as ever, the chips' counters moved a frame
+    /// at a time (`Chip::pass`). What the chips give after it is what
+    /// they give played to there; the noise's low-pass, the mean and
     /// the shaper are where they were.
     pub fn skip(&mut self, samples: u32) -> u32 {
+        // Those made already (`block`) are the first of them.
+        let ready = ((self.made - self.taken) as u32).min(samples);
+        self.taken += ready as u8;
+        if ready != 0 {
+            return ready + self.skip(samples - ready);
+        }
         // The ticks of all of them, as `next_mix` counts a sample's.
         let per = (TICK * self.rate) as u64;
         let total = self.sample_part as u64 + self.clock as u64 * samples as u64;
         let all = total / per;
-        let (mut left, mut noise) = (all, 0u64);
+        let (mut left, mut noise) = (all, [0u64; 2]);
         while left > 0 {
             if self.frame_left == 0 {
                 self.next_frame(true);
@@ -850,11 +1049,15 @@ impl Tune<'_> {
                 self.frame_part %= TICK;
             }
             let n = left.min(self.frame_left as u64) as u32;
-            noise += self.chip.pass(n) as u64;
+            for (voice, noise) in self.voice[..self.voices].iter_mut().zip(&mut noise) {
+                *noise += voice.chip.pass(n) as u64;
+            }
             left -= n as u64;
             self.frame_left -= n;
         }
-        self.chip.noise_steps(noise);
+        for (voice, noise) in self.voice[..self.voices].iter_mut().zip(noise) {
+            voice.chip.noise_steps(noise);
+        }
         if left != 0 {
             // The samples whose ticks were all there before the end.
             return (((all - left + 1) * per - 1 - self.sample_part as u64) / self.clock as u64) as u32;
@@ -879,33 +1082,31 @@ pub fn raw_mix(data: &[u8]) -> Vec<i16> {
 
 impl Tune<'_> {
     /// The next frame's registers as the player gives them to the
-    /// chip, with 255 for a shape not written, or `None` at the tune's
-    /// end: for comparing the player with another (the `dump` feature,
-    /// `cargo pt3-check`). Not for a tune that is also played.
+    /// chip, and to a TurboSound tune's second, or `None` at the
+    /// tune's end: for comparing the player with another (the `dump`
+    /// feature, `cargo pt3-check`). Not for a tune that is also played.
     #[cfg(any(test, feature = "dump"))]
-    pub fn frame_registers(&mut self) -> Option<[u8; 14]> {
+    pub fn frame_registers(&mut self) -> Option<([u8; 14], Option<[u8; 14]>)> {
         self.next_frame(true);
         if self.ended {
             return None;
         }
-        let mut frame: [u8; 14] = core::array::from_fn(|r| self.chip.register(r as u8));
-        frame[13] = self.shape.unwrap_or(0xFF);
-        Some(frame)
+        Some((self.voice[0].registers(), (self.voices == 2).then(|| self.voice[1].registers())))
     }
 
-    /// Where the player is, for a dump's reader: the position, and
-    /// each channel's next byte in the module.
+    /// Where the player is, for a dump's reader: each module's
+    /// position, and each channel's next byte in it.
     #[cfg(any(test, feature = "dump"))]
-    pub fn place(&self) -> (u8, [usize; 3]) {
-        (self.position, core::array::from_fn(|c| self.channel[c].at))
+    pub fn place(&self) -> [(u8, [usize; 3]); 2] {
+        core::array::from_fn(|v| (self.voice[v].position, core::array::from_fn(|c| self.voice[v].channel[c].at)))
     }
 }
 
-/// The whole tune's registers, fourteen a frame.
+/// The whole tune's registers, fourteen a frame: the first chip's.
 #[cfg(test)]
 pub fn registers(data: &[u8]) -> Vec<[u8; 14]> {
     let mut t = Tune::new(data);
-    core::iter::from_fn(|| t.frame_registers()).collect()
+    core::iter::from_fn(|| t.frame_registers()).map(|(first, _)| first).collect()
 }
 
 #[cfg(test)]
@@ -973,6 +1174,40 @@ mod tests {
 
         /// The clip: no high-pass.
         fn clip(&self) -> Vec<u8> {
+            let mut out = self.header(MAGIC);
+            out.extend(self.module());
+            out
+        }
+
+        /// The clip of a TurboSound tune, this module the first chip's
+        /// and `second` the other's, as Vortex Tracker writes the two.
+        fn turbo(&self, second: &Module) -> Vec<u8> {
+            let (a, b) = (self.module(), second.module());
+            let mut out = self.header(TURBO_MAGIC);
+            for m in [&a, &b] {
+                out.extend(m);
+            }
+            for m in [&a, &b] {
+                out.extend(b"PT3!");
+                out.extend((m.len() as u16).to_le_bytes());
+            }
+            out.extend(b"02TS");
+            out
+        }
+
+        fn header(&self, magic: &[u8; 4]) -> Vec<u8> {
+            let mut out = magic.to_vec();
+            out.extend([self.flags, 0, 0, 0]);
+            out.extend(CLOCK.to_le_bytes());
+            out.extend([0; 4]);
+            out.extend(FRAME.to_le_bytes());
+            out.extend([0; 20]);
+            assert_eq!(out.len(), HEADER);
+            out
+        }
+
+        /// The module as a file has it.
+        fn module(&self) -> Vec<u8> {
             let mut m = vec![b' '; ORDER];
             m[..self.version.len()].copy_from_slice(self.version);
             m[SAMPLES..ORDER].fill(0);
@@ -998,15 +1233,7 @@ mod tests {
                     m.extend(lines);
                 }
             }
-            let mut out = MAGIC.to_vec();
-            out.extend([self.flags, 0, 0, 0]);
-            out.extend(CLOCK.to_le_bytes());
-            out.extend([0; 4]);
-            out.extend(FRAME.to_le_bytes());
-            out.extend([0; 20]);
-            assert_eq!(out.len(), HEADER);
-            out.extend(m);
-            out
+            m
         }
 
         /// What the chip is given, frame by frame.
@@ -1263,7 +1490,7 @@ mod tests {
                 .map(|_| {
                     t.next_frame(true);
                     assert!(!t.ended);
-                    tone(&core::array::from_fn(|r| t.chip.register(r as u8)), 0)
+                    tone(&core::array::from_fn(|r| t.voice[0].chip.register(r as u8)), 0)
                 })
                 .collect()
         };
@@ -1279,6 +1506,206 @@ mod tests {
         let mut module = build();
         module.order = vec![0, 6, 0];
         assert_eq!(module.registers().iter().map(|f| tone(f, 0)).collect::<Vec<_>>(), [a, a, a, c, c, c, a, a, a]);
+    }
+
+    /// Both chips' registers, frame by frame, for `frames` at most.
+    fn both(data: &[u8], looping: bool, frames: usize) -> Vec<([u8; 14], Option<[u8; 14]>)> {
+        let mut t = Tune::new(data);
+        t.set_looping(looping);
+        core::iter::from_fn(|| t.frame_registers()).take(frames).collect()
+    }
+
+    #[test]
+    fn a_turbosound_tune_is_two_modules_each_on_its_chip() {
+        // The first: four rows of three frames, going round to its
+        // second position. The second: a drum and an ornament at its
+        // own tempo of two, two rows, so that it has gone round by
+        // itself three times when the first ends.
+        let drum = [[0, 0x0F, 0, 0], [2, 0x0C, 0, 0], plain(0)];
+        let mut first = Module::new().pattern(&[0xB1, 1, note(45), note(47)], &[note(33)], &[]).pattern(&[0xB1, 1, note(50), note(52)], &[], &[]);
+        first.back = 1;
+        let mut second = Module::new().sample(2, &drum, 2).ornament(1, &[0, 4, 7], 0).pattern(&[0xB1, 1, 0xD2, 0x41, note(20), note(24)], &[], &[0xB1, 2, note(60)]);
+        second.delay = 2;
+        let (one, two) = (first.registers(), second.registers());
+        assert_eq!((one.len(), two.len()), (12, 4));
+        let tune = first.turbo(&second);
+        assert!(is_tune(&tune) && is_turbo(&tune) && !is_turbo(&first.clip()));
+        // Once: as long as the first, whose frames are the first
+        // chip's; the second chip has the second's, round and round.
+        let played = both(&tune, false, 100);
+        assert_eq!(played.iter().map(|f| f.0).collect::<Vec<_>>(), one);
+        for (n, frame) in played.iter().enumerate() {
+            let want = two[n % 4];
+            // A shape is written where the module's row is read, and a
+            // row read again after the module's own end is the same.
+            assert_eq!(frame.1, Some(want), "the second chip's frame {n}");
+        }
+        // A module alone has no second chip.
+        assert!(both(&first.clip(), false, 100).iter().all(|f| f.1.is_none()));
+        // Round and round the first goes to its second position and
+        // the second on its own way: frame 12 is the first's sixth
+        // again and the second's first.
+        let played = both(&tune, true, 30);
+        assert_eq!((played[12].0, played[17].0), (one[6], one[11]));
+        assert_eq!(played[12].1, Some(two[0]));
+        // Started afresh, both start: the second is at its top with
+        // the first, though twelve frames are not a multiple of its
+        // four here by chance, so make it five.
+        second.delay = 5;
+        let two = second.registers();
+        assert_eq!(two.len(), 10);
+        let mut tune = first.turbo(&second);
+        tune[4] |= AFRESH;
+        let played = both(&tune, true, 30);
+        assert_eq!((played[12].0, played[12].1), (one[0], Some(two[0])));
+        assert_eq!((played[13].0, played[13].1), (one[1], Some(two[1])));
+        // The mix is three quarters of the two chips' sum: with a
+        // second module that is silent, of the first's alone.
+        let silent = Module::new().pattern(&[0xC0], &[], &[]);
+        let (alone, with) = (raw_mix(&first.clip()), raw_mix(&first.turbo(&silent)));
+        assert_eq!(alone.len(), with.len());
+        assert!(alone.iter().any(|&s| s > 1000));
+        for (a, w) in alone.iter().zip(&with) {
+            assert!((*a as i32 * 3 / 4 - *w as i32).abs() <= 1, "{a} alone, {w} beside a silent chip");
+        }
+        // And with the same module on both chips, of twice the one.
+        let (alone, with) = (raw_mix(&first.clip()), raw_mix(&first.turbo(&first)));
+        for (a, w) in alone.iter().zip(&with) {
+            assert!((*a as i32 * 3 / 2 - *w as i32).abs() <= 1, "{a} alone, {w} twice");
+        }
+        skips_as_played(&first.turbo(&second), 23);
+    }
+
+    /// The tune's samples taken a run at a time where there is one,
+    /// `some` of each run at most, and one by one where not.
+    fn by_runs(data: &[u8], looping: bool, most: usize, some: usize) -> (Vec<i16>, usize) {
+        let mut t = Tune::new(data);
+        t.set_looping(looping);
+        let (mut out, mut runs) = (Vec::new(), 0);
+        while out.len() < most {
+            let block = t.block();
+            let n = block.len().min(some).min(most - out.len());
+            if n != 0 {
+                out.extend(&block[..n]);
+                t.taken(n);
+                runs += n;
+                // And now and then one by itself from the middle of a run.
+                if out.len() % 7 != 0 {
+                    continue;
+                }
+            }
+            match t.next_sample() {
+                Some(sample) => out.push(sample),
+                None => break,
+            }
+        }
+        (out, runs)
+    }
+
+    #[test]
+    fn a_run_of_samples_is_the_samples_one_by_one() {
+        let drum = [[0, 0x0F, 0, 0], [2, 0x0C, 0, 0], [4, 0x08, 0, 0], plain(0)];
+        let first = Module::new()
+            .sample(2, &drum, 3)
+            .sample(3, &[plain(15), plain(12), plain(9), plain(6)], 2)
+            .ornament(1, &[0, 4, 7], 0)
+            .pattern(&[0xB1, 2, note(45), 0xD3, note(40), 0xD1, 0x41, note(33)], &[0xB1, 3, 0xD2, note(20), note(24)], &[0xB1, 6, 0x1E, 0x01, 0x40, note(30)])
+            .pattern(&[0xB1, 1, note(50), note(52), 0xC0, note(57), 0xD3, note(45), note(47)], &[0xB1, 2, 0xD2, note(20), 0xC0, note(20)], &[0xB1, 6, 0x18, 0x00, 0x03, note(18)]);
+        // A second chip's module with the highest notes there are, an
+        // envelope of the shortest period that stops and one that
+        // does not, and the noise at its fastest.
+        let hiss = [[0, 0x0F, 0, 0]];
+        let mut second = Module::new().sample(2, &hiss, 0).pattern(&[0xB1, 3, note(95), 0x20, 0xD2, note(94)], &[0xB1, 2, 0x11, 0x00, 0x01, note(60), 0x1C, 0x00, 0x01, note(70)], &[0xB1, 1, 0xD2, note(93), 0xD1, note(0)]);
+        second.delay = 2;
+        let mut checked = 0;
+        for flags in [0, FLAT, FAST, FAST | FLAT, FINE | AFRESH] {
+            for (mut data, looping) in [(first.clip(), false), (first.turbo(&second), false), (second.clip(), true), (first.turbo(&second), true), (second.turbo(&first), true)] {
+                data[4] = flags;
+                let mut t = Tune::new(&data);
+                t.set_looping(looping);
+                let want: Vec<i16> = core::iter::from_fn(|| t.next_sample()).take(40_000).collect();
+                assert!(want.len() > 5000 && want.iter().any(|&s| s.abs() > 1000));
+                for some in [BLOCK, 5, 1] {
+                    let (got, runs) = by_runs(&data, looping, 40_000, some);
+                    let at = got.iter().zip(&want).position(|(a, b)| a != b);
+                    assert!(got == want, "flags {flags}, {some} of a run, looping {looping}: {} and {} samples, the first to differ {at:?}", got.len(), want.len());
+                    // All but a sample or two a frame, and those taken
+                    // singly here, came of a run.
+                    assert!(runs * 100 > want.len() * 80, "{runs} of {} by runs", want.len());
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 75);
+        // With the noise low-passed there are no runs, and the samples all the same.
+        let mut data = first.clip();
+        data[39] = 40;
+        let mut t = Tune::new(&data);
+        assert!(t.block().is_empty());
+        let (got, runs) = by_runs(&data, false, 40_000, BLOCK);
+        let mut t = Tune::new(&data);
+        assert!(runs == 0 && got == core::iter::from_fn(|| t.next_sample()).collect::<Vec<_>>());
+        // A skip takes what a run had made.
+        let data = first.turbo(&second);
+        let mut t = Tune::new(&data);
+        let want: Vec<i16> = core::iter::from_fn(|| t.next_sample()).collect();
+        let mut t = Tune::new(&data);
+        // (The first sample begins a frame, and is no run's.)
+        assert!(t.block().is_empty() && t.next_sample().is_some());
+        let n = t.block().len();
+        assert!(n > 4);
+        t.taken(2);
+        assert_eq!(t.skip(1000), 1000);
+        assert!(t.next_sample().is_some());
+        // (The shaper is where it was, so only the place is held to.)
+        assert_eq!(t.skip(u32::MAX), want.len() as u32 - 1004);
+    }
+
+    #[test]
+    fn a_broken_turbosound_tune_is_the_first_module_or_noise_and_ends() {
+        let first = Module::new().pattern(&[0xB1, 2, note(45), note(47)], &[note(33)], &[]);
+        let second = Module::new().pattern(&[0xB1, 2, note(20), note(24)], &[], &[]);
+        let (tune, one) = (first.turbo(&second), first.registers());
+        // A footer that does not add up, or is not one: the first
+        // module alone, the rest of the file not played as patterns.
+        for at in [4, 10, 0, 12] {
+            let mut data = tune.clone();
+            let footer = data.len() - FOOTER;
+            data[footer + at] ^= 1;
+            let played = both(&data, false, 100);
+            assert_eq!(played.iter().map(|f| f.0).collect::<Vec<_>>(), one, "the footer's byte {at}");
+            assert!(played.iter().all(|f| f.1.is_none()));
+        }
+        // Cut anywhere, or with a footer of any sizes: every sample comes.
+        for cut in HEADER + ORDER..tune.len() {
+            for (flags, looping) in [(0, false), (0, true), (AFRESH, true)] {
+                let mut data = tune[..cut].to_vec();
+                data[4] = flags;
+                let mut t = Tune::new(&data);
+                t.set_looping(looping);
+                for _ in 0..5_000 {
+                    t.next_sample();
+                }
+            }
+        }
+        let mut random = 54321u32;
+        for _ in 0..200 {
+            let mut data = tune.clone();
+            let footer = data.len() - FOOTER;
+            for at in [4, 5, 10, 11] {
+                random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                data[footer + at] = (random >> 24) as u8;
+            }
+            let mut t = Tune::new(&data);
+            t.set_looping(true);
+            for _ in 0..5_000 {
+                t.next_sample();
+            }
+        }
+        // A second module with no positions is silent; the tune is the first's.
+        let mut data = tune.clone();
+        data[HEADER + first.module().len() + POSITIONS] = 0;
+        assert_eq!(both(&data, false, 100).len(), one.len());
     }
 
     #[test]

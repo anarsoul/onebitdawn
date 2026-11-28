@@ -105,6 +105,11 @@ impl Firmware {
         self != Firmware::V0_5
     }
 
+    /// Whether its PT3 player has two chips, for a TurboSound tune.
+    pub fn turbo(self) -> bool {
+        self != Firmware::V0_5
+    }
+
     /// The channels its module player has: a module with more is
     /// refused for it. v0.5 reads a clip's rows as twenty channels at
     /// most, so one of more would be played wrong there, not refused.
@@ -115,8 +120,8 @@ impl Firmware {
     /// Whether it plays a clip this maker's firmware does, by the
     /// clip's version.
     pub fn plays(self, clip: &[u8]) -> bool {
-        use onebitdawn_core::{adpcm, xm};
-        let later: [&[u8; 4]; 4] = [xm::WIDE_MAGIC, xm::PACKED_MAGIC, adpcm::PACKED_MAGIC, adpcm::WIDE_MAGIC];
+        use onebitdawn_core::{adpcm, pt3, xm};
+        let later: [&[u8; 4]; 5] = [xm::WIDE_MAGIC, xm::PACKED_MAGIC, adpcm::PACKED_MAGIC, adpcm::WIDE_MAGIC, pt3::TURBO_MAGIC];
         self.wide() || !later.iter().any(|magic| clip.starts_with(&magic[..]))
     }
 
@@ -372,6 +377,7 @@ fn made(source: &Source, kind: Kind, target: Target, notes: &mut Vec<String>) ->
             };
             xmc::convert(&module, &shape, notes)
         }),
+        Kind::Pt3 if !firmware.turbo() && pt3c::is_turbo(&source.data) => Err(format!("a TurboSound tune, for two chips; a clock at {} has one", firmware.text())),
         Kind::Pt3 => pt3c::Shape::options(output, limiter, &mut options).and_then(|shape| pt3c::convert(&source.data, &shape, notes)),
         Kind::Sid => sidc::Shape::options(output, &mut options).and_then(|shape| sidc::convert(&source.data, &shape, notes)),
         Kind::Wav => wav::Shape::options(output, firmware, &mut options).and_then(|shape| wav::convert(&source.data, &shape, notes)),
@@ -512,7 +518,7 @@ mod tests {
         for magic in [b"XMC2", b"ADP1", b"PCM1", b"BPR3", b"SID2", b"PT31"] {
             assert!(Firmware::V0_5.plays(magic));
         }
-        for magic in [b"XMC3", b"XMC4", b"ADP2", b"PCM2"] {
+        for magic in [b"XMC3", b"XMC4", b"ADP2", b"PCM2", b"PT32"] {
             assert!(!Firmware::V0_5.plays(magic) && Firmware::V0_6.plays(magic));
         }
     }

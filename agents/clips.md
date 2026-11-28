@@ -275,6 +275,14 @@ has must come out the same.
   it is behind a header with the machine's clock and frame rate (by
   the module's tone table unless told), the length and where it goes
   round. `restart` is for a module whose loop is only its ending.
+- A TurboSound tune as Vortex Tracker writes it, two modules and a
+  footer (`PT3!`, a size, `PT3!`, a size, `02TS`), is a clip of
+  another version, `PT32`: the same header, of the first module's
+  length, loop and machine, then the file as it is. Not for a clock
+  at v0.5 (`Firmware::turbo`), which has one chip; Pro Tracker 3.7's
+  own kind (the byte at 98 not a space) is refused. The two chips
+  are mixed at three quarters of their sum, so `drive` and a fitted
+  knee mean what they do for one.
 - The defaults are the default pack's Synchronization: the limiter,
   the noise at 16, a 100 Hz high-pass once, `release=10`, since
   2026-11-16 (the user, after hearing the two on a speaker: "beeper

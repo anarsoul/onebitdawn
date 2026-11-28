@@ -825,3 +825,58 @@ fn the_knee_fitted_is_what_the_ear_chose() {
     let source = Source { file: "sync.pt3".into(), data: repo("mods/nq-synchronization.pt3"), options: Spec::parse("a.pt3:flat,knee=auto").options, label: None };
     assert_eq!(convert(&source, Output::Speaker).unwrap_err(), "sync.pt3: knee is the limiter's: not with flat");
 }
+
+/// A TurboSound tune as Vortex Tracker writes it: here Synchronization
+/// on both chips, there being no such tune that is ours to keep.
+#[test]
+fn a_turbosound_tune_is_a_clip_of_two_modules() {
+    use onebitdawn_core::{clip, pt3};
+    let module = repo("mods/nq-synchronization.pt3");
+    let mut file = [&module[..], &module[..]].concat();
+    for _ in 0..2 {
+        file.extend(b"PT3!");
+        file.extend((module.len() as u16).to_le_bytes());
+    }
+    file.extend(b"02TS");
+    let source = |data: &[u8]| Source { file: "two.pt3".into(), data: data.to_vec(), options: Spec::parse("a.pt3:flat").options, label: None };
+    let one = convert(&source(&module), Output::Speaker).unwrap();
+    let two = convert(&source(&file), Output::Speaker).unwrap();
+    // The header is the one module's but for the magic; the file follows as it is.
+    assert!(pt3::is_turbo(&two.data) && !pt3::is_turbo(&one.data));
+    assert_eq!((&two.data[..4], &two.data[4..40]), (&b"PT32"[..], &one.data[4..40]));
+    assert_eq!(&two.data[40..], &file[..]);
+    assert_eq!(clip::duration_ms(&two.data), clip::duration_ms(&one.data));
+    assert!(two.notes.iter().any(|n| n.starts_with("TurboSound, two chips: the second's module is \"synchronization\"")), "{:?}", two.notes);
+    // It plays to the first module's end, and louder than the one:
+    // the same on both chips is three quarters of twice it.
+    let play = |data: &[u8]| {
+        let mut tune = pt3::Tune::new(data);
+        let samples: Vec<i16> = core::iter::from_fn(|| tune.next_sample()).collect();
+        (samples.len(), samples.iter().map(|&s| (s as i64).pow(2)).sum::<i64>())
+    };
+    let ((length, power), (both, more)) = (play(&one.data), play(&two.data));
+    assert_eq!(length, both);
+    assert!(more > power * 2 && more < power * 9 / 4, "{power} of one chip, {more} of two");
+    // A firmware with one chip is not given it, and says why.
+    let old = convert_for(&source(&file), Target { firmware: Firmware::V0_5, ..Default::default() });
+    assert_eq!(old.unwrap_err(), "two.pt3: a TurboSound tune, for two chips; a clock at v0.5 has one");
+    let clip = Source { file: "two.pt3c".into(), data: two.data.clone(), ..Default::default() };
+    assert_eq!(
+        convert_for(&clip, Target { firmware: Firmware::V0_5, ..Default::default() }).unwrap_err(),
+        "two.pt3c: a clip of the version PT32, which a clock at v0.5 does not play; convert its source again"
+    );
+    assert!(convert(&clip, Output::Speaker).is_ok());
+    // A footer that does not add up, modules that are not PT3's, and
+    // a second that is none.
+    let mut bad = file.clone();
+    let at = bad.len() - 12;
+    bad[at] ^= 1;
+    assert_eq!(convert(&source(&bad), Output::Speaker).unwrap_err(), "two.pt3: a TurboSound tune whose footer does not add up to the file");
+    let mut bad = file.clone();
+    let at = bad.len() - 14;
+    bad[at] = b'2';
+    assert_eq!(convert(&source(&bad), Output::Speaker).unwrap_err(), "two.pt3: a TurboSound tune of modules that are not Pro Tracker 3's");
+    let mut bad = file.clone();
+    bad[module.len()] = b'X';
+    assert_eq!(convert(&source(&bad), Output::Speaker).unwrap_err(), "two.pt3: the second chip's module: not a Pro Tracker 3 module");
+}

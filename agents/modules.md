@@ -521,6 +521,18 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   over that many ticks of clock/8 by going from one change of a
   generator to the next, so a sample is the chip's exact mean and
   nothing aliases.
+- `render` is the same for a run of samples, which is how a player
+  whose registers stand for a frame is to ask (`pt3::Tune::block`):
+  the generators as the tick each next turns at, the noise's turns
+  counted by themselves between the others', a sample with no turn
+  in it a dozen instructions where `run_parts` a sample at a time is
+  hundreds. It makes the samples whose ticks fit a budget, a frame's
+  rest, and none at all changes nothing.
+- What the registers come to (what is heard, each channel's level)
+  is worked out at the first run after a write (`reckon`); a write
+  that changes nothing is nothing, but for the shape's. The
+  generators nothing listens to are moved on in one go (`settle`),
+  before a write and every `IDLE_MOST` ticks.
 - Three tones, the 17-bit noise, the envelope's sixteen shapes over 32
   positions, the mixer, the three channels added up.
 - The levels are as measured on the chips (`LEVELS_AY`, `LEVELS_YM`,
@@ -547,12 +559,26 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
 - It handles the pattern codes, the effects (tone slide, portamento,
   sample and ornament offset, on/off vibrato, envelope slide, tempo),
   samples and ornaments a line a frame, and the tone and volume tables
-  by the module's version. Every read is bounds-checked. No
-  TurboSound. A sample or an ornament the module has not got, and a
+  by the module's version. Every read is bounds-checked. A sample or an ornament the module has not got, and a
   position past the last line of one, is an empty line
   (`Lines::line`), as Vortex Tracker and zxtune play it.
+- A module's player with its chip is a `Voice`; a `Tune` has one,
+  or the two of a TurboSound clip (`TURBO_MAGIC`, the file's two
+  modules by its footer; a footer that does not add up is the first
+  alone), on one frame clock and one shaper, mixed at three quarters
+  of their sum. The tune is as long as the first voice and goes
+  round where it does; the second goes round by itself; a fresh
+  start is both's. Not Pro Tracker 3.7's own TurboSound, one
+  module's patterns mirrored for the second chip.
+- `block` and `taken`, as `xm::Tune`'s: the samples of the frame the
+  tune is in, made a run at a time (`Chip::render`), mixed and
+  shaped. Empty for the sample whose ticks cross into the next
+  frame, at the end and for a tune with the noise low-passed:
+  `next_sample` is then the way on, and gives what a run has left
+  first. `clip::Player::fill` takes the runs as it does a module's.
 - `Tune::frame_registers` (the `dump` feature, not the firmware's)
-  gives a frame's registers and no sound, for `cargo pt3-check`.
+  gives a frame's registers, of both chips, and no sound, for
+  `cargo pt3-check`.
 - For a clip whose header says `FLAT` (the converter's default): its
   mean is taken out (a 5 Hz tracker), then `shape::Shaper` is the
   clip's high-pass and a plain gain, the header's drive in 127ths of
@@ -822,11 +848,14 @@ Covered:
   and round the loop, and the bad records. A tune was compared with
   libsidplayfp's render once, by hand (HISTORY.md).
 - The AY: `run` against a tick-by-tick model of the chip over random
-  registers, pitch, the mixer, noise, each envelope shape, the levels.
+  registers, `render` against `run_parts` a sample at a time over the
+  same, pitch, the mixer, noise, each envelope shape, the levels.
 - The PT3 player, on modules built in the test: notes by table and
   version, rows and tempo, sample lines and their sums, ornaments,
   slides and portamento, the envelope, the positions, the loop and the
-  fresh start, lines a module has not got, cut and random modules.
+  fresh start, lines a module has not got, two modules for two
+  chips, a tune by runs against the tune by samples, cut and random
+  modules.
   Real modules are held to zxtune123 by hand (`cargo pt3-check`,
   `agents/collection.md`).
 - The ring's pacer, run against a model of the DMA. `ALARM_CLIP=… cargo

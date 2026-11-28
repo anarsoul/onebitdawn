@@ -102,7 +102,8 @@ where the tune comes round:
     highpass, passes, drive, release, rate (31250 or 16000) as above;
                   a speaker's high-pass is 150 Hz, twice
 
-ZX Spectrum tunes (.pt3, Pro Tracker 3 and Vortex Tracker II):
+ZX Spectrum tunes (.pt3, Pro Tracker 3 and Vortex Tracker II, for one
+chip or as a TurboSound file of two modules for two):
     restart       a ringing alarm starts over from the top, for a
                   module whose loop is only its ending
     machine=pentagon|spectrum

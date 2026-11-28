@@ -191,15 +191,39 @@ What the measure cannot say, and what it showed (2026-11-28):
   looking at that frame's 882 samples for the tones in question.
 - The PSG's `FF` is the end of a frame and `FE n` of four times n:
   read otherwise, a change comes a frame late after every such run.
-- TurboSound is refused by the converter; zxtune took the same 33 of
-  the 104 for TurboSound.
-- 70 of the other 71 are zxtune's in every frame, 2.9 hours. Fixed
+- A TurboSound file (two modules and a footer; 33 of the 104, the
+  same zxtune takes for TurboSound) is held in two steps, since
+  zxtune's record is of one chip: each module by itself against
+  zxtune, which is how zxtune plays the two, and the file's clip
+  played for both chips against each module's clip played alone, the
+  first chip's frames all of them and the second's for as long as
+  both last. 65 of the 66 modules are zxtune's; the 33 tunes are
+  each module alone, chip for chip.
+- 70 of the 71 for one chip are zxtune's in every frame, 2.9 hours. Fixed
   for it: a sample or an ornament the module has not got and a
   position past the last line of one (three Vortex Tracker modules).
 - Left as it is: a portamento on a row with no note ("New View 48k",
-  8 frames). The player has arrived at once, as the Spectrum's
+  8 frames; the second module of "tesko", 33). The player has arrived at once, as the Spectrum's
   routine; zxtune slides towards note 0.
 - Not met in the collection, so not held to anything: an effect
   named twice on a row (zxtune takes its parameters twice, the player
   once, where it was named last), a sample's number out of range in
   a pattern (zxtune plays sample 0), a sample of more than 64 lines.
+
+What a PT3 tune costs, and whether a change to the player or the chip
+left the samples alone:
+
+```
+cargo run -q --release -p onebitdawn-pack --example ptcost --target host-tuple -- pt3/*.pt3 > after.tsv
+```
+
+A line a tune: the nanoseconds a sample over the tune and in its
+dearest second, one chip or two, the seconds, a sum of the samples,
+the path. The sums of two runs are compared with `cut -f5,6` and
+`diff`; the first column sorted is the order to try tunes on a clock
+in. The host is not the chip: there the cost is instructions, some
+two cycles each, and a sample asked for by itself was 300 of them
+before the chip did anything (the cost's section in `PLAN.md` or
+`HISTORY.md`). On a clock the figure is the `clip:` line of the
+serial log, the milliseconds filling of the milliseconds played, and
+a part's share is found by a build that leaves the part out.

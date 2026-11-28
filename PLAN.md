@@ -453,8 +453,8 @@ holds the registers `pt3::Tune` gives the chip, frame by frame
 (`Tune::frame_registers`, `core`'s `dump` feature), to zxtune's
 record of the same file (`--convert mode=psg`).
 
-- 33 of the 104 are TurboSound and refused; zxtune takes the same 33
-  for TurboSound.
+- 33 of the 104 are TurboSound and were refused then (the section
+  after this one); zxtune takes the same 33 for TurboSound.
 - Of the 71, 2.9 hours, 67 gave zxtune's registers in every frame
   as the player was. Three modules made in Vortex Tracker differed:
   a pattern names an ornament or a sample the module has not got (a
@@ -484,6 +484,103 @@ differences zxtune's parser has from the player (an effect named
 twice on a row, a sample's number out of range, a sample of more
 than 64 lines) were not met in the collection and are not held to
 anything.
+
+## TurboSound: a PT3 tune for two chips — built 2026-11-28, on `next`; not on a clock
+
+A feature, so for `next`. The collection's 33 TurboSound files are
+all of one form, Vortex Tracker's: two whole PT3 modules one after the
+other and a footer of 16 bytes (`PT3!`, the first's size, `PT3!`, the
+second's, `02TS`). zxtune plays the two side by side, each by its own
+player on its own chip, a frame apiece, and the tune is as long as
+the first and goes round where the first does; the second goes round
+by itself.
+
+- **The clip** is `PT32`: `PT31`'s header, then the file as it is.
+  A new magic and not a flag (the header has no bit left), so a
+  firmware that has one chip skips the clip, and v0.5 refuses the
+  pack, as the rules for a new version say; the maker refuses the
+  file for v0.5 in words. Length, loop, machine and clock are the
+  first module's.
+- **The player**: what a module's player holds goes into a `Voice`
+  (the module, its channels and counters, its chip, the noise's
+  low-pass); a `Tune` has one or two, on one frame clock, and one
+  shaper. Two chips are mixed at three quarters of their sum: six
+  channels that have nothing to do with one another are 3 dB over
+  three. The tune ends with the first voice; started afresh, both
+  start. A footer that does not add up is the first module alone.
+- **Not played**: Pro Tracker 3.7's own form, one module whose second
+  chip plays the patterns mirrored on a shared row clock. None in the
+  collection, so nothing to hold it to; refused in words as before.
+- **The check**: `cargo pt3-check` holds each voice to zxtune's
+  record of its half of the file as a module by itself, which is
+  what zxtune's TurboSound is.
+
+Built so. All 33 convert and play to their ends. Each of the 66
+modules by itself against zxtune: 65 the same in every frame, and
+one with the portamento on a row with no note that "New View 48k"
+has (33 frames of "tesko", the second chip). The two played together
+give each chip the frames its module gives alone, in all 33. On the
+host two chips cost 1.8 to 2.1 times one. 702 bytes of `.text`;
+`.rwtext` and `.stack` as they were.
+
+Owed: a tune heard, on the buzzer and on a speaker: the three
+quarters are a figure reasoned, not heard. The processor's share and
+the check for stutter are the next section's.
+
+## The AY's cost a sample — built 2026-11-28, on `next`; measured on the bare bench board, not heard
+
+On the bare bench board the speaker's clips (31 250 samples a
+second) took 25 to 29 % of the processor for one chip and 38 and
+50 % for two tunes of two, with no underrun; the user found that too
+much for an AY. Builds that left parts out put the figure in its
+place: a tune that is silence took 15.2 %, of it 1.9 the ring's
+fill, 4.0 the shaper and 9.7 the player with a chip that does
+nothing; a chord a point more. The cost was not the chip but a
+sample asked for by itself, some 300 instructions down
+`level`, `next_sample`, `next_mix` and `run_parts` before anything
+turns, and the processor takes two cycles and more an instruction.
+(A module of four channels takes 14.7 %, its own to look into.)
+
+- **A frame's samples in one loop.** The registers stand for a
+  frame. `Chip::render` makes a run of samples with the generators
+  kept as the tick each next turns at; a sample with no turn in it is
+  a dozen instructions. `pt3::Tune::block` gives the run, mixed and
+  shaped, as `xm::Tune::block` does, and the ring's fill takes it;
+  the one sample a frame whose ticks cross into the next is
+  `next_sample`'s, as is every sample of a tune with the noise
+  low-passed.
+- **The noise's turns by themselves.** At its fastest the noise
+  turns three and more times a sample and each turn changes one bit:
+  they are counted between the turns of a tone or the envelope, and
+  the output is worked out again at those alone. The dearest tune
+  went from 24 to 14 % by it.
+- **What the registers come to, once a write** (`reckon`), and the
+  generators nothing listens to moved on in one go (`settle`), for
+  the samples that are still made one at a time; a sample's ticks
+  with no division, a mean by a multiply.
+
+| a minute at 31 250 | before | after |
+| --- | --- | --- |
+| silence | 15.2 % | 7.5 % |
+| "New View 48k", one chip | 25.0 % | 9.4 % |
+| "Power Run", one chip | 28.8 % | 9.3 % |
+| "tesko", two chips | 37.6 % | 12.2 % |
+| "Once a upon", two chips, the dearest of the 104 by the host | 50.0 % | 14.6 % |
+
+The samples are what they were, every one: a sum over each of the
+104 tunes before and after (`tools/pack/examples/ptcost.rs`, which
+also ranks them by the host's cost), `render` against `run_parts`
+over random registers, a tune by runs against the tune by samples.
+The second found a `render` with no room for a sample holding a
+counter to a period just written, which no tune's playing does. The
+two tunes of two chips played whole with a page and `/api` asked for
+four and a half times a second: no underrun, no stray position, the
+longest chunk 7.4 ms of its 16. 2892 bytes of `.text` with
+TurboSound's 702, 76 of `.rwtext` (the fill's choice of body), 72 off
+the stack; `Player::take_ay`'s frame is 1472 bytes.
+
+Owed: a tune heard on a clock, there being no speaker on the bench
+board; the same for the module player's floor, if it is wanted.
 
 ## Checks still owed
 

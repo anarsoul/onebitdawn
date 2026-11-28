@@ -297,19 +297,26 @@ impl<'a> Player<'a> {
         while at < pairs.len() {
             // In a module's body, what it has rendered, a run at a
             // time: `level`'s arithmetic with no call a sample. Its
-            // end is an empty block, and `level`'s to find.
-            if self.next >= RAMP
-                && self.len.is_none()
-                && let Body::Tune(tune) = &mut self.body
-            {
-                let block = tune.block();
+            // end is an empty block, and `level`'s to find. A PT3
+            // tune's the same, for the samples it makes by runs; an
+            // empty block there is a sample that `level` is to ask for.
+            if self.next >= RAMP && self.len.is_none() {
+                let block = match &mut self.body {
+                    Body::Tune(tune) => tune.block(),
+                    Body::Ay(tune) => ay_block(tune),
+                    _ => &[],
+                };
                 let n = block.len().min(pairs.len() - at);
                 if n != 0 {
                     for (pair, &s) in pairs[at..at + n].iter_mut().zip(block) {
                         let level = s as i32 * CONVERTER_LEVEL / xm::STEP;
                         *pair = ((level / 2).clamp(SAMPLE_REST as i32, i16::MAX as i32) as i16).to_le_bytes();
                     }
-                    tune.taken(n);
+                    match &mut self.body {
+                        Body::Tune(tune) => tune.taken(n),
+                        Body::Ay(tune) => tune.taken(n),
+                        _ => {}
+                    }
                     self.next += n;
                     at += n;
                     continue;
@@ -488,6 +495,12 @@ fn sid_sample(tune: &mut sid::Tune<'_>) -> Option<i16> {
 #[inline(never)]
 fn ay_sample(tune: &mut pt3::Tune<'_>) -> Option<i16> {
     tune.next_sample()
+}
+
+/// A PT3 module's samples by runs, out of RAM for the same reason.
+#[inline(never)]
+fn ay_block<'t>(tune: &'t mut pt3::Tune<'_>) -> &'t [i16] {
+    tune.block()
 }
 
 #[inline(never)]
@@ -1134,7 +1147,7 @@ mod tests {
 
     #[test]
     fn a_version_no_player_reads_is_not_pcm() {
-        for magic in [b"PCM3", b"ADP0", b"ADP3", b"BPR1", b"BPR4", b"XMC1", b"XMC5", b"SID3", b"PT30", b"PT32"] {
+        for magic in [b"PCM3", b"ADP0", b"ADP3", b"BPR1", b"BPR4", b"XMC1", b"XMC5", b"SID3", b"PT30", b"PT33"] {
             let mut clip = magic.to_vec();
             clip.extend_from_slice(&[128; 8000]);
             assert!(is_unsupported(&clip), "{:?}", core::str::from_utf8(magic));

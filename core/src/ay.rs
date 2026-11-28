@@ -40,6 +40,9 @@ const ALTERNATE: u8 = 2;
 const ATTACK: u8 = 4;
 const CONTINUE: u8 = 8;
 
+/// The ticks the generators nothing listens to may be behind by: a
+/// few milliseconds, some hundreds of steps of the noise at most.
+const IDLE_MOST: u32 = 1024;
 /// The whole of a level, in the sixteenths `set_noise_level` counts in.
 const FULL: u32 = 16;
 /// Positions in one ramp of the envelope.
@@ -99,6 +102,29 @@ pub struct Chip {
     /// What a channel with the noise let through is mixed at, in
     /// sixteenths of its level.
     noise_level: u32,
+    /// What the registers come to, worked out at the first run after a
+    /// write and not at every run, a run being a sample's few ticks
+    /// and a write a frame's: whether it is yet to be.
+    stale: bool,
+    /// What can be heard: a tone or the noise through a channel that
+    /// is not at nought, the envelope by a channel that asks.
+    tone: [bool; 3],
+    heard_noise: bool,
+    envelope: bool,
+    /// Each channel: whether its tone is off in the mixer, which
+    /// leaves its level standing; whether the noise is let through;
+    /// whether its level is the envelope's; and its own level if not,
+    /// as it is mixed.
+    standing: [bool; 3],
+    listens: [bool; 3],
+    by_envelope: [bool; 3],
+    level: [u32; 3],
+    /// The output as it stands, from the last change to the next:
+    /// `out`'s three, kept across runs.
+    now: (u32, u32, u32),
+    /// Ticks the generators nothing listens to have yet to be moved
+    /// on by: they are, in one go, before a write or a new reckoning.
+    idle: u32,
 }
 
 impl Chip {
@@ -119,6 +145,16 @@ impl Chip {
             held: None,
             levels: if fine { &LEVELS_YM } else { &LEVELS_AY },
             noise_level: FULL,
+            stale: true,
+            tone: [false; 3],
+            heard_noise: false,
+            envelope: false,
+            standing: [false; 3],
+            listens: [false; 3],
+            by_envelope: [false; 3],
+            level: [0; 3],
+            now: (0, 0, 0),
+            idle: 0,
         }
     }
 
@@ -128,6 +164,7 @@ impl Chip {
     /// and a tune's drums are such channels.
     pub fn set_noise_level(&mut self, sixteenths: u8) {
         self.noise_level = (sixteenths as u32).clamp(1, FULL);
+        self.stale = true;
     }
 
     /// What a register holds.
@@ -136,10 +173,17 @@ impl Chip {
     }
 
     /// A write to a register. One to the shape register starts the
-    /// envelope over, whatever it held.
+    /// envelope over, whatever it held; any other that leaves the
+    /// register as it was is nothing.
     pub fn write(&mut self, register: u8, value: u8) {
-        let Some(slot) = self.regs.get_mut(register as usize) else { return };
-        *slot = value;
+        let Some(&old) = self.regs.get(register as usize) else { return };
+        if old == value && register != SHAPE {
+            return;
+        }
+        // What nothing listened to is moved on as the registers had it.
+        self.settle();
+        self.stale = true;
+        self.regs[register as usize] = value;
         let r = &self.regs;
         // A period of nought is one of one.
         match register {
@@ -199,19 +243,12 @@ impl Chip {
     /// what the channels without the noise in them give, what those
     /// with it do, and what they would with the noise's bit set.
     fn out(&self) -> (u32, u32, u32) {
-        let mixer = self.regs[MIXER];
         let noise = self.noise & 1 != 0;
         let (mut plain, mut noisy, mut open) = (0, 0, 0);
         for c in 0..3 {
-            // A mixer bit set is that source off, which leaves the
-            // channel's level standing.
-            let listens = mixer & 8 << c == 0;
-            if self.high[c] || mixer & 1 << c != 0 {
-                let level = self.regs[LEVEL + c];
-                let index = if level & BY_ENVELOPE == 0 { 2 * (level & 0xF) + 1 } else { self.env_level() };
-                let level = self.levels[index as usize] as u32;
-                if listens {
-                    let level = level * self.noise_level / FULL;
+            if self.high[c] || self.standing[c] {
+                let level = if self.by_envelope[c] { self.mixed(c, self.levels[self.env_level() as usize] as u32) } else { self.level[c] };
+                if self.listens[c] {
                     open += level;
                     if noise {
                         noisy += level;
@@ -222,6 +259,77 @@ impl Chip {
             }
         }
         (plain, noisy, open)
+    }
+
+    /// A level as channel `c` is mixed: lower with the noise in it.
+    fn mixed(&self, c: usize, level: u32) -> u32 {
+        if self.listens[c] { level * self.noise_level / FULL } else { level }
+    }
+
+    /// The generators nothing listened to, moved on by the ticks they
+    /// are behind, in one go.
+    fn settle(&mut self) {
+        let ticks = core::mem::take(&mut self.idle);
+        if ticks == 0 {
+            return;
+        }
+        for c in 0..3 {
+            if !self.tone[c] {
+                let t = self.count[c] + ticks;
+                if t >= self.period[c] {
+                    self.high[c] ^= (t / self.period[c]) & 1 != 0;
+                    self.count[c] = t % self.period[c];
+                } else {
+                    self.count[c] = t;
+                }
+            }
+        }
+        if !self.heard_noise {
+            let mut t = self.noise_count + ticks;
+            while t >= self.noise_period {
+                t -= self.noise_period;
+                self.noise_step();
+            }
+            self.noise_count = t;
+        }
+        if !self.envelope {
+            let mut t = self.env_count + ticks;
+            while t >= self.env_period && self.held.is_none() {
+                t -= self.env_period;
+                self.env_step();
+            }
+            self.env_count = t % self.env_period;
+        }
+    }
+
+    /// What the registers come to, after a write.
+    #[inline(never)]
+    fn reckon(&mut self) {
+        self.settle();
+        self.stale = false;
+        // A counter past a period that was made shorter since turns at
+        // the next tick. (Here and not at the write: a period is two
+        // registers, and may be short for the time between two writes.)
+        for c in 0..3 {
+            self.count[c] = self.count[c].min(self.period[c] - 1);
+        }
+        self.noise_count = self.noise_count.min(self.noise_period - 1);
+        self.env_count = self.env_count.min(self.env_period - 1);
+        let mixer = self.regs[MIXER];
+        (self.heard_noise, self.envelope) = (false, false);
+        for c in 0..3 {
+            let level = self.regs[LEVEL + c];
+            // A mixer bit set is that source off.
+            self.standing[c] = mixer & 1 << c != 0;
+            self.listens[c] = mixer & 8 << c == 0;
+            self.by_envelope[c] = level & BY_ENVELOPE != 0;
+            self.level[c] = self.mixed(c, self.levels[(2 * (level & 0xF) + 1) as usize] as u32);
+            let sounds = level & (BY_ENVELOPE | 0xF) != 0;
+            self.tone[c] = sounds && !self.standing[c];
+            self.heard_noise |= sounds && self.listens[c];
+            self.envelope |= sounds && self.by_envelope[c];
+        }
+        self.now = self.out();
     }
 
     /// The chip `ticks` ticks on: the sum of its output over them.
@@ -237,26 +345,10 @@ impl Chip {
         if ticks == 0 {
             return Parts::default();
         }
-        // A counter past a period that was made shorter since turns at
-        // the next tick. (Here and not at the write: a period is two
-        // registers, and may be short for the time between two writes.)
-        for c in 0..3 {
-            self.count[c] = self.count[c].min(self.period[c] - 1);
+        if self.stale {
+            self.reckon();
         }
-        self.noise_count = self.noise_count.min(self.noise_period - 1);
-        self.env_count = self.env_count.min(self.env_period - 1);
-        // What can be heard: a tone or the noise through a channel
-        // that is not at nought, the envelope by a channel that asks.
-        let mixer = self.regs[MIXER];
-        let (mut tone, mut noise, mut envelope) = ([false; 3], false, false);
-        for (c, tone) in tone.iter_mut().enumerate() {
-            let level = self.regs[LEVEL + c];
-            if level & (BY_ENVELOPE | 0xF) != 0 {
-                *tone = mixer & 1 << c == 0;
-                noise |= mixer & 8 << c == 0;
-                envelope |= level & BY_ENVELOPE != 0;
-            }
-        }
+        let (tone, noise, envelope) = (self.tone, self.heard_noise, self.envelope);
         let mut parts = Parts { noise: if noise { 0 } else { ticks / 2 }, ..Parts::default() };
         let mut left = ticks;
         while left > 0 {
@@ -273,19 +365,21 @@ impl Chip {
             if moving {
                 n = n.min(self.env_period - self.env_count);
             }
-            let (plain, noisy, open) = self.out();
+            let (plain, noisy, open) = self.now;
             parts.plain += plain * n;
             parts.noisy += noisy * n;
             parts.open += open * n;
             if noise {
                 parts.noise += (self.noise & 1) * n;
             }
+            let mut changed = false;
             for c in 0..3 {
                 if tone[c] {
                     self.count[c] += n;
                     if self.count[c] == self.period[c] {
                         self.count[c] = 0;
                         self.high[c] = !self.high[c];
+                        changed = true;
                     }
                 }
             }
@@ -294,6 +388,7 @@ impl Chip {
                 if self.noise_count == self.noise_period {
                     self.noise_count = 0;
                     self.noise_step();
+                    changed = true;
                 }
             }
             if moving {
@@ -301,39 +396,181 @@ impl Chip {
                 if self.env_count == self.env_period {
                     self.env_count = 0;
                     self.env_step();
+                    changed = true;
                 }
+            }
+            if changed {
+                self.now = self.out();
             }
             left -= n;
         }
-        // The rest, unheard, in one go.
-        for c in 0..3 {
-            if !tone[c] {
-                let t = self.count[c] + ticks;
-                if t >= self.period[c] {
-                    self.high[c] ^= (t / self.period[c]) & 1 != 0;
-                    self.count[c] = t % self.period[c];
-                } else {
-                    self.count[c] = t;
-                }
-            }
-        }
-        if !noise {
-            let mut t = self.noise_count + ticks;
-            while t >= self.noise_period {
-                t -= self.noise_period;
-                self.noise_step();
-            }
-            self.noise_count = t;
-        }
-        if !envelope {
-            let mut t = self.env_count + ticks;
-            while t >= self.env_period && self.held.is_none() {
-                t -= self.env_period;
-                self.env_step();
-            }
-            self.env_count = t % self.env_period;
+        // The rest, unheard, later and in one go: but not so much
+        // later that the go is a long one, the noise register being
+        // stepped one step at a time.
+        self.idle += ticks;
+        if self.idle >= IDLE_MOST {
+            self.settle();
         }
         parts
+    }
+}
+
+/// The ticks of each sample of a run: the whole ticks of the clock's
+/// cycles a sample, and one more whenever the cycles over have added
+/// up to a tick's worth (`part` of `per`).
+#[derive(Clone, Copy)]
+pub struct Pace {
+    pub ticks: u32,
+    pub over: u32,
+    pub per: u32,
+    pub part: u32,
+}
+
+impl Pace {
+    /// The next sample's ticks.
+    #[inline(always)]
+    pub fn step(&mut self) -> u32 {
+        self.part += self.over;
+        if self.part >= self.per {
+            self.part -= self.per;
+            self.ticks + 1
+        } else {
+            self.ticks
+        }
+    }
+}
+
+/// 2^32 over a count of ticks, rounded up, for a sum over a sample's
+/// ticks made its mean by a multiply, a division being dear: nought
+/// for a count that has none here. Exact while the sum times the
+/// ticks is under 2^32, which three channels at their top over
+/// `MEAN_MOST` ticks are by forty times.
+pub const fn inverse(ticks: u32) -> u32 {
+    if ticks < 2 || ticks > MEAN_MOST { 0 } else { (1u64 << 32).div_ceil(ticks as u64) as u32 }
+}
+pub const MEAN_MOST: u32 = 32;
+
+/// `sum / ticks` by `inverse(ticks)`, which is not nought.
+#[inline(always)]
+pub fn mean(sum: u32, inverse: u32) -> u32 {
+    ((sum as u64 * inverse as u64) >> 32) as u32
+}
+
+/// No time: a generator that is not to turn in a run.
+const NEVER: u32 = u32::MAX;
+
+impl Chip {
+    /// Samples a run at a time, for a player whose registers stand
+    /// for a frame: `out` gets each sample's mean output, as
+    /// `run_parts`' plain and noisy parts each divided by the
+    /// sample's ticks and added, the samples' ticks being `pace`'s,
+    /// which must be counts with an `inverse`. Samples are made while
+    /// one's ticks fit in `budget`; the answer is how many were, and
+    /// their ticks. With `add` the means are added to what `out` has.
+    ///
+    /// `run_parts` a sample at a time is some hundreds of
+    /// instructions a sample whatever the chip does; here a sample
+    /// with no change in it is a dozen. The generators are kept as
+    /// the tick each next turns at, and put back as counts after.
+    pub fn render(&mut self, out: &mut [i32], pace: &mut Pace, budget: u32, add: bool) -> (usize, u32) {
+        // With no sample to make no tick passes, and nothing is done:
+        // a counter past a period just written is held to it when a
+        // tick does, and the period may be written again before.
+        let mut first = *pace;
+        if out.is_empty() || first.step() > budget {
+            return (0, 0);
+        }
+        if self.stale {
+            self.reckon();
+        }
+        let inverses = [inverse(pace.ticks), inverse(pace.ticks + 1)];
+        let whole = pace.ticks;
+        let (tone, noise, envelope) = (self.tone, self.heard_noise, self.envelope);
+        let mut due = [NEVER; 3];
+        for c in 0..3 {
+            if tone[c] {
+                due[c] = self.period[c] - self.count[c];
+            }
+        }
+        let mut due_noise = if noise { self.noise_period - self.noise_count } else { NEVER };
+        let moving = envelope && self.held.is_none();
+        let mut due_env = if moving { self.env_period - self.env_count } else { NEVER };
+        // The noise's turns are the many, three and more a sample at
+        // its fastest, and one changes a bit and nothing else: what
+        // the channels that let it through give is theirs with the
+        // bit set and nought without. So they are counted by
+        // themselves, between one turn of a tone or the envelope
+        // (`other`) and the next, and the output is worked out again
+        // at those alone.
+        let mut other = due[0].min(due[1]).min(due[2]).min(due_env);
+        let (mut plain, mut open) = (self.now.0, self.now.2);
+        let mut bit = self.noise & 1;
+        let (mut now, mut made) = (0u32, 0);
+        for slot in out.iter_mut() {
+            let mut ahead = *pace;
+            let ticks = ahead.step();
+            if ticks > budget - now {
+                break;
+            }
+            *pace = ahead;
+            let end = now + ticks;
+            let (mut sum_plain, mut sum_noisy) = (0, 0);
+            // A turn at the sample's last tick is this sample's to
+            // take, as `run_parts` takes it, and changes nothing in it.
+            loop {
+                let stop = end.min(other);
+                let (from, mut set) = (now, 0);
+                while due_noise <= stop {
+                    set += bit * (due_noise - now);
+                    now = due_noise;
+                    self.noise_step();
+                    bit = self.noise & 1;
+                    due_noise += self.noise_period;
+                }
+                set += bit * (stop - now);
+                now = stop;
+                sum_plain += plain * (stop - from);
+                sum_noisy += open * set;
+                if other > end {
+                    break;
+                }
+                for c in 0..3 {
+                    if due[c] == now {
+                        self.high[c] = !self.high[c];
+                        due[c] = now + self.period[c];
+                    }
+                }
+                if due_env == now {
+                    self.env_step();
+                    due_env = if self.held.is_none() { now + self.env_period } else { NEVER };
+                }
+                (plain, _, open) = self.out();
+                other = due[0].min(due[1]).min(due[2]).min(due_env);
+            }
+            let inverse = inverses[(ticks - whole) as usize];
+            let level = (mean(sum_plain, inverse) + mean(sum_noisy, inverse)) as i32;
+            *slot = if add { *slot + level } else { level };
+            made += 1;
+        }
+        // The counts again: the ticks since each last turned.
+        for c in 0..3 {
+            if tone[c] {
+                self.count[c] = self.period[c] - (due[c] - now);
+            }
+        }
+        if noise {
+            self.noise_count = self.noise_period - (due_noise - now);
+        }
+        if moving {
+            // One that has stopped stands at nought, as its last step left it.
+            self.env_count = if due_env == NEVER { 0 } else { self.env_period - (due_env - now) };
+        }
+        self.now = self.out();
+        self.idle += now;
+        if self.idle >= IDLE_MOST {
+            self.settle();
+        }
+        (made, now)
     }
 }
 
@@ -354,6 +591,10 @@ impl Chip {
         if ticks == 0 {
             return 0;
         }
+        // Every generator is moved here, heard or not: those behind
+        // first, and what the registers come to is to be found again.
+        self.settle();
+        self.stale = true;
         for c in 0..3 {
             let t = self.count[c].min(self.period[c] - 1) + ticks;
             self.high[c] ^= (t / self.period[c]) & 1 != 0;
@@ -378,6 +619,7 @@ impl Chip {
 
     /// The noise register the steps on that `pass` counted.
     pub fn noise_steps(&mut self, steps: u64) {
+        self.stale = true;
         for _ in 0..steps % Self::NOISE_ROUND {
             self.noise_step();
         }
@@ -567,6 +809,74 @@ mod tests {
                     assert_eq!(a, b, "seed {seed} round {round} tick {tick}");
                     heard += (a.plain + a.noisy) as u64;
                 }
+            }
+            assert!(heard > 1_000_000, "seed {seed}: silence proves nothing");
+        }
+    }
+
+    #[test]
+    fn a_run_rendered_is_the_chip_run_a_sample_at_a_time() {
+        // One chip run a sample at a time and one rendering runs of
+        // samples, between the same writes: the same means, the same
+        // samples to a budget of ticks, and the same chip after, heard
+        // a tick at a time now and then.
+        for seed in 0..60u64 {
+            let fine = seed % 2 == 1;
+            let (mut one, mut runs) = (Chip::new(fine), Chip::new(fine));
+            let noise_level = [16, 11, 5, 1][seed as usize / 2 % 4];
+            one.set_noise_level(noise_level);
+            runs.set_noise_level(noise_level);
+            let mut random = Random(seed + 500);
+            // Two to 31 ticks a sample and one more now and then.
+            let whole = 2 + random.next(30);
+            let mut pace = Pace { ticks: whole, over: random.next(1000), per: 1000, part: random.next(1000) };
+            let mut heard = 0u64;
+            for round in 0..500 {
+                for _ in 0..random.next(6) {
+                    let r = random.next(14) as u8;
+                    let short = random.next(4) == 0;
+                    let v = match r {
+                        1 | 3 | 5 => random.next(if short { 16 } else { 2 }),
+                        12 => random.next(if short { 256 } else { 2 }),
+                        0 | 2 | 4 | 11 if short => random.next(4),
+                        6 if short => random.next(3),
+                        _ => random.next(256),
+                    } as u8;
+                    one.write(r, v);
+                    runs.write(r, v);
+                }
+                if random.next(4) == 0 {
+                    for tick in 0..random.next(50) {
+                        assert_eq!(one.run_parts(1), runs.run_parts(1), "seed {seed} round {round} tick {tick}");
+                    }
+                    continue;
+                }
+                let (budget, add) = (random.next(700), random.next(2) == 1);
+                let mut out = [7i32; 40];
+                let mut after = pace;
+                let room = 1 + random.next(40) as usize;
+                let (made, ticks) = runs.render(&mut out[..room], &mut after, budget, add);
+                // It stopped for the room or for the budget, not before.
+                let mut next = after;
+                assert!(made == room || budget - ticks < next.step(), "seed {seed} round {round}: {made} of {room}");
+                let mut used = 0;
+                for (n, &got) in out[..made].iter().enumerate() {
+                    let t = pace.step();
+                    used += t;
+                    let parts = one.run_parts(t);
+                    let want = (parts.plain / t + parts.noisy / t) as i32 + if add { 7 } else { 0 };
+                    assert_eq!(got, want, "seed {seed} round {round} sample {n} of {made}, {t} ticks, registers {:?}", one.regs);
+                    heard += parts.plain as u64 + parts.noisy as u64;
+                }
+                assert_eq!((used, pace.part), (ticks, after.part), "seed {seed} round {round}");
+                // And the chips are the same inside, what nothing
+                // listens to brought up to now in both.
+                one.settle();
+                runs.settle();
+                let state = |c: &Chip| (c.count, c.high, c.noise, c.noise_count, c.env_count, c.env_pos, c.rising, c.held, c.stale);
+                assert_eq!(state(&one), state(&runs), "seed {seed} round {round}: after {made} samples, {ticks} ticks of {budget}, registers {:?}", one.regs);
+                assert!(ticks <= budget && out[made..].iter().all(|&s| s == 7));
+
             }
             assert!(heard > 1_000_000, "seed {seed}: silence proves nothing");
         }

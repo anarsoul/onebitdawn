@@ -120,6 +120,8 @@ What the statics leave of DRAM is the main stack. Check `.stack` in
 | 2026-11-27 | 27.0 → 89.5 KB | on `next`: the scan's two buffers an image each (2847 bytes) where they were a lap (30 847), 56 000 bytes, and the tasks of one mode joined in `net::mode_task`, 8008 (27 616 → 91 624) |
 | 2026-11-27 | 89.5 → 87.5 KB | on `next`: the mDNS socket holds two whole datagrams, 2944 bytes, where it held 1024, and eight of them where it held four (91 624 → 89 640) |
 | 2026-11-27 | 87.5 KB | on `next`: the auto-vibrato's waveforms and rules; 198 bytes of flash, nothing of the stack or `.rwtext` |
+| 2026-11-28 | 87.5 KB | on `next`: a PT3 tune for two chips, 702 bytes of flash, nothing of the stack or `.rwtext` |
+| 2026-11-28 | 87.5 KB | on `next`: a PT3 tune's samples by runs, 76 bytes of `.rwtext` for the fill's choice of body (89 640 → 89 568); 2190 bytes of flash |
 
 How much of it is used, measured 2026-11-23 on the bare bench board
 with the `stack-watch` feature (`src/stack.rs`: the stack painted,
@@ -156,6 +158,8 @@ stack at 27 616 bytes; `Stream::blank` and `load`,
 `agents/modules.md`): the boot 20 532, and 17 340 at the deepest
 after the eight modules previewed and an alarm rung on the one of 32
 channels. No function of a clip's start has a frame of a kilobyte
+but `Player::take_ay`, 1472 bytes since a PT3 tune has two voices
+and a run of samples (2026-11-28), built and moved
 (`scripts/frames.sh`, which lists those that have: run it after
 touching `Stream`, `Player` or a tune's constructor, since nothing
 but the compiler's care keeps a value of 7 KB off the stack).

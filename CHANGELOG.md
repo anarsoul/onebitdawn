@@ -13,6 +13,12 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Added
 
+- A ZX Spectrum tune for two chips, TurboSound, as Vortex Tracker
+  writes it (two modules in one `.pt3`), is played, each module on a
+  chip of its own (on `next`, for the release after v0.5). The pack
+  maker refused it; it still does for a clock at v0.5, which has one
+  chip and refuses a pack with such a clip in it. Pro Tracker 3.7's
+  own kind, one module's patterns for two chips, is not played.
 - The module player has 32 channels, FastTracker's limit, where it
   had twenty (on `next`, for the release after v0.5). The pack maker
   refuses a module of more than twenty for a clock at v0.5.
@@ -107,6 +113,11 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Changed
 
+- A ZX Spectrum tune takes a third of the processor's time it took
+  (on `next`, for the release after v0.5): 9 % where it was 25 to
+  29 % for a speaker's clip on the bench, and 12 to 15 % for a tune
+  of two chips. The chip makes a frame's samples in one loop; the
+  samples are the same.
 - On the line output the note melodies and a beeper clip (Trantor)
   are no louder than the other clips (on `next`, for the release
   after v0.5): they go through the chip's converter as samples at a

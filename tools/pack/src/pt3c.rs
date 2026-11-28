@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use onebitdawn_core::pt3::{KNEES, MAGIC};
+use onebitdawn_core::pt3::{KNEES, MAGIC, TURBO_MAGIC};
 
 use crate::bytes::text;
 use crate::shape::section;
@@ -257,7 +257,50 @@ impl Module<'_> {
     }
 }
 
-/// The clip of the module in `d`, and what there is to say of it.
+/// A TurboSound file's footer: `PT3!`, the first module's size,
+/// `PT3!`, the second's, `02TS`.
+const FOOTER: usize = 16;
+
+/// Whether the file is a TurboSound tune as Vortex Tracker writes it:
+/// two modules and the footer.
+pub fn is_turbo(d: &[u8]) -> bool {
+    d.len() > FOOTER && d.ends_with(b"02TS")
+}
+
+/// The file's modules: the one, or a TurboSound tune's two.
+fn modules(d: &[u8]) -> Result<(&[u8], Option<&[u8]>), String> {
+    if !is_turbo(d) {
+        return Ok((d, None));
+    }
+    let footer = &d[d.len() - FOOTER..];
+    let size = |at: usize| footer[at] as usize | (footer[at + 1] as usize) << 8;
+    if &footer[..4] != b"PT3!" || &footer[6..10] != b"PT3!" {
+        return Err("a TurboSound tune of modules that are not Pro Tracker 3's".into());
+    }
+    let (first, second) = (size(4), size(10));
+    if first + second + FOOTER != d.len() {
+        return Err("a TurboSound tune whose footer does not add up to the file".into());
+    }
+    Ok((&d[..first], Some(&d[first..first + second])))
+}
+
+/// Whether `d` is a module by its first bytes and long enough to be
+/// one, and not one of Pro Tracker 3.7's own for two chips.
+fn check(d: &[u8]) -> Result<(), String> {
+    if d.len() <= ORDER || !(d.starts_with(b"ProTracker 3.") || d.starts_with(b"Vortex Tracker II")) {
+        return Err("not a Pro Tracker 3 module".into());
+    }
+    if d[TURBO] != 0x20 && matches!(d[VERSION], b'7' | b'9') {
+        return Err("a TurboSound module of Pro Tracker 3.7's own kind, one module's patterns for two chips; not played".into());
+    }
+    if d[POSITIONS] == 0 {
+        return Err("no positions".into());
+    }
+    Ok(())
+}
+
+/// The clip of the module in `d`, or of a TurboSound tune's two, and
+/// what there is to say of it.
 pub fn convert(d: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
     if shape.noise == 0 || shape.noise > 16 {
         return Err("noise is 1 to 16".into());
@@ -291,21 +334,25 @@ pub fn convert(d: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Vec<u
         0
     };
 
-    if d.len() <= ORDER || !(d.starts_with(b"ProTracker 3.") || d.starts_with(b"Vortex Tracker II")) {
-        return Err("not a Pro Tracker 3 module".into());
-    }
+    // The tune is the first module's: its length, where it goes
+    // round, its machine. The second is walked for what it uses.
+    let whole = d;
+    let (d, second) = modules(whole)?;
+    check(d)?;
     let digit = d[VERSION] as char;
-    if (d[TURBO] != 0x20 && matches!(digit, '7' | '9')) || d.ends_with(b"02TS") {
-        return Err("a TurboSound module, for two chips; the clock has one".into());
-    }
     let (positions, looped) = (d[POSITIONS] as usize, d[LOOP] as usize);
-    if positions == 0 {
-        return Err("no positions".into());
-    }
     let mut module = Module { d, uses: BTreeMap::new() };
     let (starts, frames) = module.walk()?;
     if frames == 0 {
         return Err("nothing to play".into());
+    }
+    let mut other = None;
+    if let Some(second) = second {
+        check(second).map_err(|e| format!("the second chip's module: {e}"))?;
+        let mut walked = Module { d: second, uses: core::mem::take(&mut module.uses) };
+        let (_, its) = walked.walk().map_err(|e| format!("the second chip's module: {e}"))?;
+        module.uses = walked.uses;
+        other = Some((second, its));
     }
     let table = (d[TABLE] as usize).min(3);
     let pentagon = shape.pentagon.unwrap_or(table >= 2);
@@ -318,7 +365,7 @@ pub fn convert(d: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Vec<u
 
     let fast = shape.rate == 31250;
     let flags = if shape.ym { FINE } else { 0 } | if shape.restart { AFRESH } else { 0 } | if fast { FAST } else { 0 } | if shape.flat { FLAT } else { 0 } | (step as u8) << 4;
-    let mut out = MAGIC.to_vec();
+    let mut out = if second.is_some() { TURBO_MAGIC } else { MAGIC }.to_vec();
     out.extend([flags, shape.drive, shape.release, shape.passes]);
     for n in [clock as u32, ms, cycles, frames as u32, loop_frame as u32] {
         out.extend(n.to_le_bytes());
@@ -328,7 +375,7 @@ pub fn convert(d: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Vec<u
     }
     out.extend([shape.noise % 16, lowpass]);
     debug_assert_eq!(out.len(), HEADER);
-    out.extend(d);
+    out.extend(whole);
     let fitted = shape.fit.map(|tops| {
         let (step, peak, flattened) = fit_knee(&out, tops);
         out[FLAGS_AT] = out[FLAGS_AT] & 0x0F | step << 4;
@@ -346,6 +393,17 @@ pub fn convert(d: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Vec<u
         text(&d[66..98]).trim(),
         TABLES[table]
     ));
+    if let Some((second, its)) = other {
+        let digit = second[VERSION] as char;
+        let version = if digit.is_ascii_digit() { format!("Pro Tracker 3.{digit}") } else { "Vortex Tracker II".into() };
+        let length = if its == frames { String::new() } else { format!(", {its} frames where the first has {frames}: it goes round by itself") };
+        notes.push(format!(
+            "TurboSound, two chips: the second's module is \"{}\", {version}, the {} tone table, {} positions{length}",
+            text(&second[30..62]).trim(),
+            TABLES[(second[TABLE] as usize).min(3)],
+            second[POSITIONS]
+        ));
+    }
     notes.push(format!(
         "{}: {} at {clock} Hz, {:.2} frames a second",
         if pentagon { "pentagon" } else { "spectrum" },
