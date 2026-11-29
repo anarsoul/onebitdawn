@@ -1053,6 +1053,25 @@ bytes.
 Owed: a SID tune heard from this build on a clock, there being no
 speaker on the bench board.
 
+## A SID file's songs, said and chosen on the page — built 2026-11-29; tried in headless Chromium
+
+`song=N` was the command's and the page's already, but the page hid it
+in the Options field behind Advanced, and that a file has more songs
+than the one it starts with was a detail of a note. Now the converter
+says so in a note of its own when the file has more than one (`song 3
+of the file's 5; song=N is another`), which the command prints and the
+page shows to everyone (a note that starts `song `, as one that starts
+`not `); and the page's row of such a file has a list of the songs,
+which writes `song=N` into the row's options and converts again. The
+session's JSON carries `song` and `songs` for a SID file
+(`sidc::songs`, from the header and the option).
+
+Tried in headless Chromium with a file of five songs and one of one:
+the note and the list on the first alone, the list at the file's own
+song, a choice converted and the row's other options kept.
+
+Owed: nothing but the user's look at it.
+
 ## Checks still owed
 
 A line is struck or deleted when its check is made or no longer

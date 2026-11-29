@@ -113,6 +113,7 @@
     .fields { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.5rem 0.8rem; margin-top: 0.5rem; }
     .fields label { display: block; font-size: 0.85rem; color: var(--muted); }
     .fields .wide { grid-column: 1 / -1; }
+    .fields .song { display: flex; align-items: center; gap: 1.2rem; }
     .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-top: 0.6rem; }
     .row .loop { display: inline-flex; align-items: center; gap: 0.35rem; margin-right: auto; }
     .seek { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
@@ -263,7 +264,7 @@
     <summary>Commodore 64 tunes: <code>.sid</code></summary>
     <p class="small">The tune's own code is run here and the clock gets what it wrote to the SID chip, to the point where the tune loops. PSID files only.</p>
     <dl>
-      <dt><code>song=2</code></dt><dd>Which of the file's songs, from 1.</dd>
+      <dt><code>song=2</code></dt><dd>Which of the file's songs, from 1; the list beside a file with more than one writes it.</dd>
       <dt><code>seconds=90</code></dt><dd>Cut the tune here; without it the clip ends where the tune comes round.</dd>
       <dt><code>mute=2</code></dt><dd>Keep the voices silent for the first frames, for a tune that clicks as it starts.</dd>
       <dt><code>model=8580</code></dt><dd>The chip, 6581 or 8580, if not what the file says; <code>system=ntsc</code> or <code>pal</code> the machine.</dd>
@@ -498,6 +499,20 @@ function render() {
         field('label', 'Label, as the clock shows it', row.label, limits.label, (v) => { row.label = v; row.labelled = true; }),
         field('name', 'Name, for the API: a-z and _', row.name, limits.name, (v) => { row.name = v; row.named = true; }));
     }
+    if (row.clip && row.clip.songs > 1) {
+      // A SID file's songs: the one chosen goes into the options.
+      const songs = el('select', {});
+      for (let n = 1; n <= row.clip.songs; n++) songs.append(el('option', { value: n, textContent: n, selected: n === row.clip.song }));
+      songs.value = row.clip.song;
+      songs.dataset.at = k + 'song';
+      songs.addEventListener('change', () => {
+        const rest = row.options.split(',').map((o) => o.trim()).filter((o) => o && !/^song(=|$)/.test(o));
+        row.options = ['song=' + songs.value, ...rest].join(',');
+        convert(row);
+        render();
+      });
+      fields.append(el('label', { className: 'wide song' }, 'Song', songs));
+    }
     if (!row.clip || row.clip.options.length) {
       const options = el('input', { type: 'text', value: row.options, spellcheck: false, placeholder: row.clip ? row.clip.options.join(', ') : '' });
       options.dataset.at = k + 'options';
@@ -553,8 +568,9 @@ function render() {
     }
 
     if (row.clip && row.clip.notes.length) {
-      // What the clock will not play is for everyone; the rest is detail.
-      item.append(el('ul', { className: 'notes' }, ...row.clip.notes.map((n) => el('li', { textContent: n, className: n.startsWith('not ') ? '' : 'advanced' }))));
+      // What the clock will not play, and that a file has more songs, is
+      // for everyone; the rest is detail.
+      item.append(el('ul', { className: 'notes' }, ...row.clip.notes.map((n) => el('li', { textContent: n, className: /^(not|song) /.test(n) ? '' : 'advanced' }))));
     }
     return item;
   });

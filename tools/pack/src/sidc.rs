@@ -1415,6 +1415,14 @@ pub struct Calls {
     pub stopped: Option<String>,
 }
 
+/// The song a clip of the file is (from 1, `asked` the option's, 0
+/// for the one the file starts with) and how many the file has; `None`
+/// for what is no SID file.
+pub fn songs(file: &[u8], asked: usize) -> Option<(usize, usize)> {
+    let head = Head::parse(file).ok()?;
+    Some((if asked != 0 { asked } else { head.first() }, head.songs))
+}
+
 /// `seconds` of song `song` (0 for the file's first), run as
 /// `convert` runs it, with no search for where it goes round.
 pub fn calls(file: &[u8], song: usize, seconds: f64) -> Result<Calls, String> {
@@ -1489,6 +1497,10 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     let song = if shape.song != 0 { shape.song } else { head.first() };
     if !(1..=songs).contains(&song) {
         return Err(format!("song {song}: the file has {songs}"));
+    }
+    if songs > 1 {
+        // The page shows a note that starts so to everyone.
+        notes.push(format!("song {song} of the file's {songs}; song=N is another"));
     }
     let ntsc = shape.ntsc.unwrap_or(head.ntsc());
     let (clock, ..) = if ntsc { NTSC } else { PAL };
@@ -1679,6 +1691,21 @@ mod tests {
             assert_eq!(*call, regs);
         }
         assert_eq!(calls(&file, 2, 0.1).err().unwrap(), "song 2: the file has 1");
+
+        // One song is no news; of three, the one the file starts with
+        // or the one asked for is, in a note that begins with it.
+        let said = |file: &[u8], song| {
+            let (mut shape, mut notes) = (Shape::new(Output::Speaker), Vec::new());
+            shape.song = song;
+            convert(file, &shape, &mut notes).unwrap();
+            notes.into_iter().filter(|n| n.starts_with("song ")).collect::<Vec<_>>()
+        };
+        assert_eq!((songs(&file, 0), said(&file, 0)), (Some((1, 1)), vec![]));
+        let mut three = file.clone();
+        (three[15], three[17]) = (3, 2);
+        assert_eq!((songs(&three, 0), said(&three, 0)), (Some((2, 3)), vec!["song 2 of the file's 3; song=N is another".to_string()]));
+        assert_eq!((songs(&three, 3), said(&three, 3)), (Some((3, 3)), vec!["song 3 of the file's 3; song=N is another".to_string()]));
+        assert_eq!(songs(b"RIFF", 0), None);
 
         // An init routine that leaves the volume alone: 15, as the
         // reference's machine starts with it, and the clip's first

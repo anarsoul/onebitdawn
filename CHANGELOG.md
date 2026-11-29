@@ -22,6 +22,9 @@ from `http://<ip>/update`; its settings survive the update.
 - The module player has 32 channels, FastTracker's limit, where it
   had twenty (on `next`, for the release after v0.5). The pack maker
   refuses a module of more than twenty for a clock at v0.5.
+- The pack maker says when a SID file has more songs than the one
+  the clip is made of, and its page has a list of them beside the
+  file; `song=N` chose one before, in the page's Advanced options.
 - The pack maker predicts a module's 16-bit sample only where the
   clock has the time to decode it (on `next`, for the release after
   v0.5): a sample shorter than 2048 samples is kept as it is, and so

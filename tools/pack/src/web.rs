@@ -187,9 +187,15 @@ impl Session {
         let takes: Vec<String> = kind.map_or(&[][..], Kind::options).iter().map(|o| quoted(o)).collect();
         let (name, label) = (quoted(&made.name), quoted(&made.label));
         let (loops, bytes, ms) = (made.loops, made.data.len(), clip::duration_ms(&made.data));
+        // A SID file's songs, for the page's list of them.
+        let asked = source.options.iter().find(|(k, _)| k == "song").and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+        let songs = match kind {
+            Some(Kind::Sid) => crate::sidc::songs(data, asked).map_or(String::new(), |(song, songs)| format!(",\"song\":{song},\"songs\":{songs}")),
+            _ => String::new(),
+        };
         let id = self.keep(made);
         Ok(format!(
-            "{{\"id\":{id},\"name\":{name},\"label\":{label},\"loops\":{loops},\"bytes\":{bytes},\"ms\":{ms},\"kind\":{},\"options\":[{}],\"notes\":[{}]}}",
+            "{{\"id\":{id},\"name\":{name},\"label\":{label},\"loops\":{loops},\"bytes\":{bytes},\"ms\":{ms},\"kind\":{},\"options\":[{}],\"notes\":[{}]{songs}}}",
             quoted(kind.map_or("", Kind::id)),
             takes.join(","),
             notes.join(",")

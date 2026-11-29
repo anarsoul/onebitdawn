@@ -156,7 +156,9 @@ Both shape the clips for what the clock plays through, its buzzer or a
 speaker (in the buzzer's place, or on the line output's amplifier),
 and take options for each file: which song of a SID file, how many
 seconds of a sound file, the bass cut and the limiter; the page lists
-them and `--help` does. A clip made already (the files in `clips/`)
+them and `--help` does. A SID file often holds several songs: both say
+how many and which one the clip is, and the page has a list of them
+beside the file. A clip made already (the files in `clips/`)
 goes into a pack as it is. A clip is labelled with the title its
 file carries (a module's, a SID tune's) or else with the file's name,
 unless you give it a label. A pack replaces the one the clock had,

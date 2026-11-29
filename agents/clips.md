@@ -266,6 +266,12 @@ has must come out the same.
   two or three. No interrupts of the tune's own, no ROMs, no raster.
   `cargo sid-check` holds it to libsidplayfp
   (`agents/collection.md`).
+- `song=` is which of the file's songs, the one it starts with if not
+  given. A file of more than one gets a note that starts `song `,
+  which the page shows to everyone as it does one that starts `not `;
+  the session's JSON has `song` and `songs` for a SID file
+  (`sidc::songs`), which the page's list of songs is made of, and the
+  list writes `song=N` into the row's options.
 - `mute=` keeps the voices' gates closed for the first frames, for a
   routine that clicks as it starts. `system=` plays it as the other
   machine would, whatever the file says: a PAL tune on an NTSC C64 is
