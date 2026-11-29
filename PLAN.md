@@ -847,15 +847,23 @@ tunes the fixes do not touch are what they were, byte for byte: of
 261 held the same before, the 19 whose clip changed all write or
 read the timer or read voice 3.
 
+**The sample** (2026-11-28). The index was made again after the
+fixes, and the work from here is over 400 tunes of it,
+`local/sid-sample.txt` (`cargo sid-scan --sample`,
+`agents/collection.md`): 132 that have three of each of the 112
+features, 268 at random. The check over it is a minute. Of the 268
+at random 250 are the same, 17 differ (8 of them in under a
+fiftieth of the calls) and one has the same registers at other
+calls: some 93 % of the collection's tunes that run, as an
+estimate. Of the 132 taken for a feature, 103 are the same, 26
+differ, 2 are not held.
+
 Owed: step 3, the chip against reSIDfp. The 54 that still differ,
 not looked into one by one: tunes that read the ROMs or switch the
 banks (the Flash tunes), ones that read the raster or the other I/O,
 ones that take a random number from voice 3's noise, and a step of a
 pulse width or a pitch where a slow wave is read a few cycles off.
-A converted tune of each fix heard on a clock. The index
-(`local/sid.tsv`) was made before the fixes; a feature counted by
-what a routine did after reading the timer or voice 3 may have
-moved. The check itself has no test (an example over a library the
+A converted tune of each fix heard on a clock. The check itself has no test (an example over a library the
 CI has not got); `sidc::calls` and each fix have theirs.
 
 ## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard

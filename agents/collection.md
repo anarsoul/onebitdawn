@@ -231,7 +231,19 @@ cargo sid-scan --features                          # the names and what they mea
 cargo sid-scan --index local/sid.tsv               # how the tunes went and every feature, by tunes
 cargo sid-scan --index local/sid.tsv --with 'ring>500,filt:BP*' --without 'digi:*,cia' --top 20
 cargo sid-scan --index local/sid.tsv --status BRK --paths > list.txt
+cargo sid-scan --index local/sid.tsv --sample 400 > local/sid-sample.txt   # some 400 tunes that stand for the collection
 ```
+
+The collection is too many tunes for anything but the scan, so the
+work on the player is over a sample of it, `local/sid-sample.txt`
+(`--sample`): of the tunes that ran, three of every feature first,
+the rarest feature first (132 tunes for 112 features), then tunes at
+random to 400, so that what is common in the collection is common
+there. The order is by a hash of the path: the same index gives the
+same sample, and a larger one holds the smaller's random part. Make
+it again after the index. The tunes at random are the estimate for
+the collection; the ones taken for a feature are where the odd cases
+are. `--sample 1` prints the ones taken for a feature alone.
 
 A feature is a short name with the calls of the play routine it was
 met in: the header's (`psid`, `ntsc`, `8580`, `cia`, `sid2`), what
@@ -304,7 +316,13 @@ target/sidref tune.sid 0 5                         # the reference alone: the ti
 ```
 
 A minute of a tune is some three seconds of one core, the
-reference's: a list of some hundreds, not the collection.
+reference's: a list of some hundreds, not the collection. The list
+to run it over is the sample, 400 tunes of 30 s in a minute on
+twelve cores:
+
+```
+cargo sid-check --seconds 30 --list local/sid-sample.txt > local/sid-sample-check.tsv
+```
 
 How a tune goes: `same`; `timing`, the same
 registers in the same order kept for other numbers of calls;
