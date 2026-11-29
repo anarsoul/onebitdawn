@@ -24,8 +24,9 @@
 //! voices into or past it, voice 3's mute and the volume.
 //!
 //! Not played: samples through the volume register (the record keeps a
-//! frame's writes, not their timing within it) and anything read back
-//! from the chip, which the converter answers with nought.
+//! frame's writes, not their timing within it). What a tune reads
+//! back from the chip, voice 3's oscillator and envelope, the
+//! converter answers as the chip would.
 //!
 //! The steps are averaged down to `RATE` and shaped as a tracker
 //! module is (`shape::Shaper`).

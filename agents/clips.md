@@ -251,6 +251,15 @@ has must come out the same.
   writes, to the point where the tune loops (the machine's state is
   hashed after every call), and says what the tune does that the
   clock will not play.
+- The machine it runs the code in is a player's, not a C64: the
+  volume at 15 unless the tune sets it, each call of the play
+  routine with the flags the init routine left, voice 3's oscillator
+  and envelope and CIA 1's timer A read as they would stand, a tempo
+  the tune changes by that timer followed (the clip's frame is then
+  a part of the shortest wait between two calls), and the first
+  chip alone of a tune for two or three. No interrupts of the tune's
+  own, no KERNAL, no raster. `cargo sid-check` holds it to
+  libsidplayfp (`agents/collection.md`).
 - `mute=` keeps the voices' gates closed for the first frames, for a
   routine that clicks as it starts. `system=` plays it as the other
   machine would, whatever the file says: a PAL tune on an NTSC C64 is

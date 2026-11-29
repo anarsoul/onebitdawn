@@ -22,9 +22,6 @@
 //!
 //! How it goes is `same`, or how it differs:
 //!
-//! - `volume`: only in the volume, which the reference has at 15
-//!   from the start and the converter at nought until the tune
-//!   writes it.
 //! - `timing`: in many calls, but the registers are the same ones in
 //!   the same order, each kept for another number of calls: a tempo
 //!   within the tune that is not the reference's.
@@ -33,9 +30,8 @@
 //! or why the two were not held:
 //!
 //! - `spread`: the reference's changes fall all over the converter's
-//!   period, so no call's end is found. Another tempo (a timer the
-//!   tune changes, or not the one the converter took), or writes all
-//!   through a frame.
+//!   period, so no call's end is found: another tempo than the
+//!   converter took, or writes all through a frame.
 //! - `machine`: one side takes it for PAL and the other for NTSC.
 //! - `ours: …`, `reference: …`: one side did not run it.
 //!
@@ -44,7 +40,11 @@
 //! is what a clip holds: the reference's changes are put on the
 //! converter's period, the widest part of it with none is taken for
 //! where a call ends, and the calls the reference's init routine took
-//! are the shift at which the most calls agree. The bits the chip has
+//! are the shift at which the most calls agree. A tune that writes
+//! the timer that calls it has no one period: there the reference's
+//! first call is looked for a little before each of its early
+//! changes, and its registers read just before each of the
+//! converter's later calls is due. The bits the chip has
 //! no use for are left out. `agents/collection.md` has the rest.
 
 use std::collections::BTreeMap;
@@ -233,15 +233,14 @@ fn hex(regs: &Regs) -> String {
     out
 }
 
-fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
-    if ours.ntsc != heard.ntsc {
-        return Verdict::not(format!("machine: ours {}, the reference's {}", if ours.ntsc { "NTSC" } else { "PAL" }, if heard.ntsc { "NTSC" } else { "PAL" }));
-    }
+/// The reference's registers at the end of each of our calls, the
+/// calls that differ and where its first call was found, for a tune
+/// whose calls are all a period apart. `None` if its changes fall
+/// all over the period.
+fn even(ours: &Calls, heard: &Heard, mine: &[Regs]) -> Option<(Vec<Regs>, usize, String)> {
     let cycles = ours.cycles;
     let times: Vec<u64> = heard.changes.iter().map(|&(at, _)| at).collect();
-    let Some(end) = quiet(&times, cycles) else {
-        return Verdict::not("spread".into());
-    };
+    let end = quiet(&times, cycles)?;
     // The reference's registers at the end of each period.
     let mut theirs: Vec<Regs> = Vec::new();
     let mut now = [0; REGS];
@@ -255,10 +254,9 @@ fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
     while theirs.len() as u64 <= (heard.seconds * ours.clock as f64) as u64 / cycles {
         theirs.push(now);
     }
-    // Ours after each call. What the init routine left is in them,
-    // and has no period of its own: the reference's first call may
-    // come in the period its init routine ended in.
-    let mine: Vec<Regs> = ours.calls.iter().map(masked).collect();
+    // Ours are after each call. What the init routine left is in
+    // them, and has no period of its own: the reference's first call
+    // may come in the period its init routine ended in.
     // The periods the reference's init routine took: the shift with
     // the fewest calls that differ, over as many calls for each.
     let most = ((INIT_SECONDS * ours.clock / cycles) as usize).min(theirs.len().saturating_sub(1) / 2);
@@ -277,12 +275,76 @@ fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
         }
     }
     let (differing, shift) = best;
+    Some((theirs[shift..shift + held].to_vec(), differing, format!("after {shift} periods")))
+}
+
+/// The same for a tune whose calls are not all a period apart (it
+/// writes the timer that calls it): the reference's first call began
+/// a little before one of its early changes, and which, and how
+/// little, is what leaves the fewest calls differing, the reference's
+/// registers read just before each of our calls after the first is
+/// due.
+fn uneven(ours: &Calls, heard: &Heard, mine: &[Regs]) -> Option<(Vec<Regs>, usize, String)> {
+    let times: Vec<u64> = heard.changes.iter().map(|&(at, _)| at).collect();
+    let states: Vec<Regs> = heard.changes.iter().map(|(_, regs)| masked(regs)).collect();
+    // When each of our calls ends, from the first's beginning.
+    let mut ends = Vec::with_capacity(ours.spans.len());
+    let mut at = 0;
+    for &span in &ours.spans {
+        at += span;
+        ends.push(at);
+    }
+    let last = (heard.seconds * ours.clock as f64) as u64;
+    let theirs_from = |began: u64, stop: usize| -> Option<Vec<Regs>> {
+        let mut out = Vec::new();
+        let mut differing = 0;
+        for (n, &end) in ends.iter().enumerate() {
+            if began + end > last {
+                break;
+            }
+            let before = times.partition_point(|&t| t < began + end);
+            let regs = if before == 0 { [0; REGS] } else { states[before - 1] };
+            differing += (regs != mine[n]) as usize;
+            if differing >= stop {
+                return None;
+            }
+            out.push(regs);
+        }
+        Some(out)
+    };
+    let mut best: Option<(Vec<Regs>, usize, u64)> = None;
+    for &change in times.iter().take_while(|&&t| t <= INIT_SECONDS * ours.clock) {
+        for before in [64, 256, 1024, 4096] {
+            let began = change.saturating_sub(before);
+            let stop = best.as_ref().map_or(usize::MAX, |b| b.1);
+            if let Some(theirs) = theirs_from(began, stop) {
+                let differing = theirs.iter().zip(mine).filter(|(a, b)| a != b).count();
+                // As many calls held as the latest beginning allows.
+                if theirs.len() + (INIT_SECONDS * ours.clock / ours.cycles) as usize >= mine.len() && differing < stop {
+                    best = Some((theirs, differing, began));
+                }
+            }
+        }
+    }
+    best.map(|(theirs, differing, began)| (theirs, differing, format!("at cycle {began}")))
+}
+
+fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
+    if ours.ntsc != heard.ntsc {
+        return Verdict::not(format!("machine: ours {}, the reference's {}", if ours.ntsc { "NTSC" } else { "PAL" }, if heard.ntsc { "NTSC" } else { "PAL" }));
+    }
+    let mine: Vec<Regs> = ours.calls.iter().map(masked).collect();
+    let found = if ours.spans.iter().all(|&span| span == ours.cycles) { even(ours, heard, &mine) } else { uneven(ours, heard, &mine) };
+    let Some((theirs, differing, began)) = found else {
+        return Verdict::not("spread".into());
+    };
+    let held = theirs.len();
     let mut verdict = Verdict { how: "same".into(), held, first: 0, differing, registers: [0; REGS], shown: Vec::new() };
     if differing != 0 && show != 0 {
-        verdict.shown.push(format!("  the reference's init routine took {shift} periods; ours over the reference's, the calls from 0"));
+        verdict.shown.push(format!("  the reference's first call {began}; ours over the reference's, the calls from 0"));
     }
     let mut seen = 0;
-    for (n, (a, b)) in mine[..held].iter().zip(&theirs[shift..]).enumerate() {
+    for (n, (a, b)) in mine[..held].iter().zip(&theirs).enumerate() {
         if a == b {
             continue;
         }
@@ -298,10 +360,7 @@ fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
         seen += 1;
     }
     if differing != 0 {
-        let only_volume = (0..REGS).all(|r| (verdict.registers[r] != 0) == (r == 24));
-        verdict.how = if only_volume && mine[..held].iter().zip(&theirs[shift..]).all(|(a, b)| a == b || (a[24], b[24]) == (0, 0x0F)) {
-            "volume"
-        } else if differing * 100 >= held * MANY && in_order(&mine[..held], &theirs[shift..shift + held]) {
+        verdict.how = if differing * 100 >= held * MANY && in_order(&mine[..held], &theirs) {
             "timing"
         } else {
             "differs"

@@ -306,9 +306,7 @@ target/sidref tune.sid 0 5                         # the reference alone: the ti
 A minute of a tune is some three seconds of one core, the
 reference's: a list of some hundreds, not the collection.
 
-How a tune goes: `same`; `volume`, the only difference the volume
-the reference has at 15 from the start (the calls that differ are
-all of them for a tune that never writes it); `timing`, the same
+How a tune goes: `same`; `timing`, the same
 registers in the same order kept for other numbers of calls;
 `differs`, with the registers and the calls of each; `spread`, the
 reference's changes all over the converter's period, so not held
@@ -333,11 +331,29 @@ What the library gives, and what follows from it:
 - `getCia1TimerA` is not the count the tune set: it cannot say the
   tempo.
 - `powerOnDelay` is random unless set; it is 0 here.
+- Its machine starts with the volume at 15, and so does the
+  converter's: a volume the init routine leaves unwritten is the
+  clip's first write (`Cpu::begun`). A C64's KERNAL
+  leaves nought, but a tune taken out of a game counts on what the
+  game wrote.
 - Which call is which is found: the reference's changes are put on
   the converter's period, the widest part with none is where a call
   ends, and the periods the reference's init routine took are the
   shift at which the fewest calls differ. What the init routine
   left is not held by itself: the reference's first call may come
   in the period its init routine ended in.
+- Its lite chip renews voice 3's oscillator and envelope, as a
+  routine reads them, once a sample; the converter has them at the
+  cycle of the read (`sidc/third.rs`), with a 6502 that counts its
+  cycles by a table (a branch as taken, no page crossed) and no
+  cycles for the interrupt. A tune that takes a slow wave from them
+  agrees with the reference in most calls and is a step of the
+  pulse width or the pitch off in the rest; one that takes a random
+  number agrees in none, and neither is wrong.
+- A tune that writes the timer that calls it has no one period.
+  The converter takes each call's wait from the timer as the call
+  before left it, and the check looks for the reference's first
+  call a little before each of its early changes (`uneven`), with
+  no word of `spread` for such a tune.
 - It has no KERNAL here (no ROM files on the host), so a tune that
   calls one runs on the library's stand-in.

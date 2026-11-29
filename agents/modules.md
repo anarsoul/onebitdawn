@@ -528,6 +528,19 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   with a probe on it and names what it used, for `cargo sid-scan`'s
   index of a collection (`agents/collection.md`); the converter runs
   with no probe.
+- `sidc/third.rs` is voice 3 as the routine reads it (`$D41B`,
+  `$D41C`): the oscillator in closed form from the cycles the 6502
+  counted, voice 2 with it for sync and ring modulation, the noise
+  register, the envelope an event at a time. A call of the play
+  routine begins a period after the one before, with the flags and
+  Y the init routine left (`Cpu::begun`). CIA 1's timer A is read
+  as it counts (`Cpu::timer`), and a tune that writes it while it
+  plays has each call wait the count the call before left
+  (`Cpu::play`): the clip's frame is then a part of the shortest
+  wait and a call waits several (`UNIT`, `PARTS` in `sidc.rs`),
+  with no change to the clip's format. A chip past the first that
+  the file names (`Head::others`) is left out. Where a tune goes round
+  is found by the memory and the chip's registers, not by voice 3.
 - `sidc::calls` is the registers after each call, as the converter
   runs the tune, for `cargo sid-check` against libsidplayfp
   (`agents/collection.md`).

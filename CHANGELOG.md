@@ -154,6 +154,32 @@ from `http://<ip>/update`; its settings survive the update.
   their samples' headers, as FastTracker and OpenMPT play them; it
   refused both as cut short (on `next`, for the release after v0.5).
 
+- The pack maker gives a C64 tune that never sets the volume the
+  full volume, as SID players do; its clip was silent (on `next`,
+  for the release after v0.5). Found by holding the converter to
+  libsidplayfp over 470 tunes.
+
+- The pack maker calls a C64 tune's play routine with the processor's
+  flags as the init routine left them, as a SID player's driver does,
+  not as the call before left them: the vibrato and the slides of
+  tunes made in Music Shop were a fifth to a tenth too slow (on
+  `next`, for the release after v0.5).
+
+- The pack maker gives a C64 tune that reads the third voice's
+  oscillator or envelope what the chip would have there; it read
+  nought, so a pulse width or a pitch such a tune sweeps by them
+  stood still (on `next`, for the release after v0.5).
+
+- The pack maker follows a C64 tune that changes its tempo by the
+  timer as it plays; it took the tempo once, as the tune began, and
+  played such a tune at that (on `next`, for the release after
+  v0.5). A tune that reads the timer finds it counting.
+
+- The pack maker plays the first chip's half of a C64 tune for two
+  or three chips, and says so; it took the other chips' notes for
+  the first chip's, which made noise of both (on `next`, for the
+  release after v0.5).
+
 ## [0.5] - 2026-11-28
 
 ### Changed

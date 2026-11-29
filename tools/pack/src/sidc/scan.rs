@@ -44,8 +44,8 @@ pub const FEATURES: &[(&str, &str)] = &[
     ("gate:pulse", "a gate turned twice in one call"),
     ("digi:vol", "a register written more than four times in one call (freq, pw, ctrl, adsr, cutoff, res, vol): samples"),
     ("adsr:gated", "an envelope's rates changed with its gate open"),
-    ("read:osc3", "the routine read voice 3's oscillator (nought here)"),
-    ("read:env3", "… voice 3's envelope (nought here)"),
+    ("read:osc3", "the routine read voice 3's oscillator"),
+    ("read:env3", "… voice 3's envelope"),
     ("read:pot", "… a paddle"),
     ("read:sid", "… a register of the chip that cannot be read"),
     ("read:raster", "… the raster line (a counter here)"),
@@ -59,7 +59,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     ("write:timer", "… a CIA's timer, another value: after init, a tempo the clip has not got"),
     ("write:cia", "… a CIA's control or interrupt register"),
     ("write:vic", "… a register of the VIC"),
-    ("write:sid2", "… the chip's addresses past the first 32: another chip, which the converter folds onto the one"),
+    ("write:sid2", "… the chip's addresses past the first 32: another chip, left out if the file names it, else the first again"),
     ("op:undocumented", "an undocumented instruction ran"),
     ("op:decimal", "an addition or subtraction in decimal mode"),
     ("call:rom", "code ran at a ROM's address that the file did not load"),
@@ -394,9 +394,8 @@ pub fn scan(file: &[u8], song: usize, seconds: f64) -> Scan {
         return out;
     }
 
-    let mut cpu = Cpu::new();
-    cpu.mem[head.load..head.load + head.data.len()].copy_from_slice(head.data);
-    cpu.mem[1] = 0x37;
+    let ntsc = head.ntsc();
+    let mut cpu = Cpu::loaded(&head, ntsc);
     cpu.probe = Some(Box::new(Probe::new(head.load..head.load + head.data.len())));
     let mut counter = Counter { features: core::mem::take(&mut out.features), met: Vec::new() };
     let taken = |cpu: &mut Cpu| {
@@ -413,10 +412,10 @@ pub fn scan(file: &[u8], song: usize, seconds: f64) -> Scan {
         out.features = counter.features;
         return out;
     }
+    cpu.begun(&head, song, ntsc);
 
-    let ntsc = head.ntsc();
     let (clock, screen, _) = if ntsc { NTSC } else { PAL };
-    let cycles = head.cycles(song, ntsc, cpu.word(0xDC04));
+    let cycles = cpu.period;
     let hz = (clock as f64 / cycles as f64).round() as u32;
     counter.features.insert(
         match hz {
@@ -444,7 +443,7 @@ pub fn scan(file: &[u8], song: usize, seconds: f64) -> Scan {
     let mut sounded = false;
     out.status = "ok".into();
     while out.frames < limit {
-        let went = cpu.call(head.play as u16, 0);
+        let went = cpu.play(&head, song, ntsc);
         let (events, writes) = taken(&mut cpu);
         cpu.writes.clear();
         counter.events(events, &EVENTS);

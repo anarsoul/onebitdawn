@@ -632,7 +632,7 @@ goes deeper than the boot, and half of the boot's depth is
 Owed: the rollback of `ota::init` (the third boot not confirmed)
 and the access point with this build, neither run.
 
-## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner and the check of the registers built, no fix yet
+## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner, the check of the registers and five fixes of the converter built; the chip not begun, nothing heard
 
 The collection is the High Voltage SID Collection in the ignored
 `local/sid/`: 61 157 files, 57 233 of them PSID. The reference is
@@ -781,15 +781,82 @@ What stands behind them, read against the index:
   slide of 4 a call here is 4 and 5 by turns there). Why is not
   found yet.
 
-Owed: the fixes, in the order the user chooses, each a test; step 3.
-Candidates the two tools name: the volume at 15 from the start;
-voice 3's oscillator and envelope read from a model of the chip
-within the converter; the CIA's timer as it counts, and its count
-written during play as a tempo that changes (2400 tunes of the
-index); the tunes of several calls a screen that ask nothing and
-differ; a second chip's writes folded onto the first (482 tunes).
-The check itself has no test (an example over a library the CI has
-not got); `sidc::calls` has one.
+**The fixes**, in the order chosen (2026-11-28): the volume, the
+tunes of several calls a screen, voice 3 read, the timer, the second
+chip. Each is held by `cargo sid-check` over the 470 and by a test.
+
+1. *The volume at 15 from the start.* A tune whose init routine
+   leaves the volume unwritten has it written at 15 as the first
+   thing of the clip, as the reference's machine has it; a tune that
+   writes it there makes the clip it made. Built: the 112 are the
+   same, Death Trap 64 with them.
+2. *The tunes of several calls a screen that asked nothing.* Not
+   the calls a screen: the Music Shop's player adds to its vibrato
+   with no CLC, counting on the carry it is called with. A player's
+   driver calls the play routine from an interrupt of the loop it
+   idles in after the init routine, so each call begins with the
+   carry, overflow and decimal flags and the Y the init routine
+   left; the converter began it with what the call before left. Now
+   as the driver (`Cpu::begun`). With the volume, 383 of the 470 are
+   the same, 46 differ, 39 are not held.
+3. *Voice 3's oscillator and envelope read.* The 6502 counts its
+   cycles (a table, no page crossings), a call begins a period after
+   the one before, and the converter keeps voice 3 as the chip would
+   have it at the cycle of a read: the oscillator from the frequency
+   and the cycles since it was last set (voice 2's with it, for
+   sync), the noise register shifted as many times as bit 19 rose,
+   the envelope stepped by its rate counter. The reference's lite
+   chip renews both once a sample, so a tune that reads them agrees
+   with it closely, not at every call; noise read as a random number
+   agrees with nothing. Built (`sidc/third.rs`). Of 79 tunes that
+   read either in most calls, 43 are not held (they wait on it, or
+   play samples); of the 23 that differed, 8 are now the same or
+   differ in under a twentieth of the calls, by one step of a pulse
+   width or a pitch, and the rest differ as much as they did. The
+   loop is still found by the memory and the registers alone, so a
+   tune that goes round plays the first round's readings again.
+4. *The timer.* A tune called by CIA 1's timer A that writes it
+   while it plays is called at the new count from the call after
+   the next (the timer takes its new number when it runs out). The
+   clip's format holds it as it is: a frame becomes a part of the
+   shortest wait, up to an eighth and no shorter than 512 cycles,
+   that the others are whole numbers of within a hundredth, and each
+   call waits the frames that bring it nearest its time, what is
+   over carried. A tune of one tempo makes the clip it made. A read
+   of the timer finds it counting, 62 cycles into its round when a
+   call begins (the driver's way to the call, near enough). A tune
+   is run for 400 000 calls at the most. The check holds such a tune
+   by looking for the reference's first call a little before each
+   of its early changes. Of 66 tunes that write the timer 62 were
+   not held and one was the same; 52 are the same now. Of 25 that
+   read it, 19 are the same, from none.
+5. *A second chip.* A file that names a second or a third chip's
+   address (PSID 3 and 4) has the writes there left out, and reads
+   of it answered with nought; they were taken for the first chip's,
+   which they overwrote. Half such a tune is played, and said so. A
+   file that names none and writes past the first 32 addresses
+   writes the first chip, as on a C64 with one. Of 40 such tunes 2
+   were the same; all 40 are.
+
+After the five, the 470 again: 402 the same (261 before), 54 differ
+(15 of them in under a fiftieth of the calls), 11 not held (39), 2
+the same registers at other calls, and one that went astray before
+now stops on a BRK and is refused (Resonance Pylon of Odon, which
+reads the paddles, the raster and the rest of the I/O). The clips of
+tunes the fixes do not touch are what they were, byte for byte: of
+261 held the same before, the 19 whose clip changed all write or
+read the timer or read voice 3.
+
+Owed: step 3, the chip against reSIDfp. The 54 that still differ,
+not looked into one by one: tunes that read the ROMs or switch the
+banks (the Flash tunes), ones that read the raster or the other I/O,
+ones that take a random number from voice 3's noise, and a step of a
+pulse width or a pitch where a slow wave is read a few cycles off.
+A converted tune of each fix heard on a clock. The index
+(`local/sid.tsv`) was made before the fixes; a feature counted by
+what a routine did after reading the timer or voice 3 may have
+moved. The check itself has no test (an example over a library the
+CI has not got); `sidc::calls` and each fix have theirs.
 
 ## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard
 
