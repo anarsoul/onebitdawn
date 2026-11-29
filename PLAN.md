@@ -632,7 +632,7 @@ goes deeper than the boot, and half of the boot's depth is
 Owed: the rollback of `ota::init` (the third boot not confirmed)
 and the access point with this build, neither run.
 
-## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner, the check of the registers and five fixes of the converter built; the chip not begun, nothing heard
+## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner, the check of the registers and the converter's machine as the reference's driver leaves it built (389 of the sample's 400 the same); the chip not begun, nothing heard
 
 The collection is the High Voltage SID Collection in the ignored
 `local/sid/`: 61 157 files, 57 233 of them PSID. The reference is
@@ -858,12 +858,63 @@ calls: some 93 % of the collection's tunes that run, as an
 estimate. Of the 132 taken for a feature, 103 are the same, 26
 differ, 2 are not held.
 
-Owed: step 3, the chip against reSIDfp. The 54 that still differ,
-not looked into one by one: tunes that read the ROMs or switch the
-banks (the Flash tunes), ones that read the raster or the other I/O,
-ones that take a random number from voice 3's noise, and a step of a
-pulse width or a pitch where a slow wave is read a few cycles off.
-A converted tune of each fix heard on a clock. The check itself has no test (an example over a library the
+**The sample's tunes that differed, one by one** (2026-11-29): 43
+differed, 2 were not held, 2 had other timing. The library's source
+(its PSID driver, `psiddrv.a65`, and how the player sets the machine
+up) said what most of them counted on; the 6502's machine is now as
+that driver leaves it, and 389 of the 400 are the same.
+
+What the converter's machine got, each with the tunes it brought
+(`agents/collection.md` has the facts):
+
+- *The check's own faults, 20 tunes.* A tune that writes the timer
+  was looked for at too few beginnings, so a call's end fell inside
+  the next call's writes (14); the reference's first call comes as
+  soon as a long init routine ends and its second within the same
+  period, which is no matter to the ear, so a first call that alone
+  differs is not counted and the first span is not held (6).
+- *The memory under the chips' registers*, by the bank register
+  (`$01`, with its direction register): 108 tunes of the collection
+  from one player keep their data there, and their writes to it were
+  taken for the chip's. The driver sets the register before every
+  call by where the routine is.
+- *What the driver and a loaded program leave in memory and the
+  registers:* X at the init routine (a tune that indexes its song
+  table by it), the KERNAL's PAL flag, BASIC's pointers to the
+  program's end, the direction register, the pattern memory powers
+  on with.
+- *The chip read:* a register the chip does not give back is the
+  bus (the last byte written, until it leaks away), the paddles all
+  ones; the triangle with the sawtooth and an 8580's late read, by
+  which a routine tells the chips apart and sets its filter.
+- *CIA 1's interrupt flags* read (a routine called by timer A that
+  asks whether timer B ran out too).
+- *A routine slower than its period:* the next call comes when it
+  ends, an interrupt after the first in it is lost, the span of a
+  call is to where the next begins. The cycles are counted exactly
+  (a branch taken, a page crossed), with the screen's stolen ones
+  and the interrupt's own added after a call.
+
+The reference's lite chip is wrong where a routine reads a register
+the chip does not give (it answers nought), so the check has the
+exact chip as well (`--exact`, reSIDfp, five times slower): two of
+the eleven left are the same against it.
+
+The eleven: two are the lite chip's (above); three take a slow wave
+from voice 3's envelope and are a step of a pulse width off in a
+tenth to a half of the calls, against the exact chip too; four run
+longer than their period in many calls (two of 400 calls a second,
+one that writes the timer every call, one once at a song's end) and
+part from a machine that counts every cycle; two differ in one call
+and in seven. Of the 268 at random 266 are the same and the two
+others differ in under a fiftieth of the calls.
+
+Owed: step 3, the chip against reSIDfp. The screen's stolen cycles
+where they fall, not as a share after a call, which is what the
+tunes of voice 3's envelope and the slow routines want. The index
+is made again with this 6502 (one tune fewer runs its minute); the
+sample is still the one drawn from the old index. A converted tune
+of each fix heard on a clock. The check itself has no test (an example over a library the
 CI has not got); `sidc::calls` and each fix have theirs.
 
 ## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard

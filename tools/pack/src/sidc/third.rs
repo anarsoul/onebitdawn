@@ -11,7 +11,8 @@
 //! modulated by), the noise register shifted as often as the
 //! oscillator's bit 19 rose, the envelope by its rate counter, an
 //! event at a time. A combined waveform is the AND of its parts, as
-//! on the clock.
+//! on the clock, but for the triangle with the sawtooth, which a
+//! routine that asks which chip it runs on reads.
 
 /// The cycles of each rate of the envelope (reSID's table, the
 /// chip's).
@@ -55,11 +56,14 @@ pub struct Third {
     gone: u8,
     /// At nought, where it stays until the gate opens.
     held: bool,
+    /// An 8580: its triangle and sawtooth are read a cycle late.
+    late: bool,
 }
 
 impl Third {
-    pub fn new() -> Self {
+    pub fn new(is_8580: bool) -> Self {
         Third {
+            late: is_8580,
             at: 0,
             acc2: 0,
             freq2: 0,
@@ -219,12 +223,17 @@ impl Third {
     /// The oscillator's waveform, of 12 bits.
     fn wave(&self) -> u32 {
         let mut out = 0xFFF;
-        if self.control & 0x10 != 0 {
+        let saw = self.acc >> 12;
+        if self.control & 0x30 == 0x30 {
+            // The two together are not the AND of the two: the
+            // sawtooth's bits take the triangle's place, each ANDed
+            // with the one below it.
+            out &= saw & saw << 1;
+        } else if self.control & 0x10 != 0 {
             let folds = (self.acc ^ if self.control & RING != 0 { self.acc2 } else { 0 }) & 0x80_0000 != 0;
             out &= (if folds { !self.acc } else { self.acc }) >> 11 & 0xFFF;
-        }
-        if self.control & 0x20 != 0 {
-            out &= self.acc >> 12;
+        } else if self.control & 0x20 != 0 {
+            out &= saw;
         }
         if self.control & 0x40 != 0 && self.control & TEST == 0 && self.acc >> 12 < self.width {
             out = 0;
@@ -238,7 +247,8 @@ impl Third {
 
     /// `$D41B` read at cycle `at`.
     pub fn oscillator(&mut self, at: u64) -> u8 {
-        self.advance(at);
+        let late = self.late && self.control & 0x30 != 0 && self.control & 0x80 == 0;
+        self.advance(at - late as u64);
         (self.wave() >> 4) as u8
     }
 
@@ -257,7 +267,7 @@ mod tests {
     fn the_oscillator_is_where_its_frequency_put_it() {
         // A sawtooth of frequency $1000: the top byte goes up one
         // every 16 cycles and round every 4096.
-        let mut v = Third::new();
+        let mut v = Third::new(false);
         v.write(0, 15, 0x10);
         v.write(0, 18, 0x20);
         assert_eq!(v.oscillator(16 * 5), 5);
@@ -279,10 +289,32 @@ mod tests {
     }
 
     #[test]
+    fn a_routine_can_tell_the_chip_by_what_it_reads() {
+        // The triangle with the sawtooth is the sawtooth's bits each
+        // ANDed with the one below: nought where they alternate, the
+        // top where all are set, which a plain AND never reaches.
+        let mut v = Third::new(false);
+        v.write(0, 15, 0x10);
+        v.write(0, 18, 0x30);
+        assert_eq!((v.oscillator(0xAAA), v.oscillator(0xFFF)), (0, 0xFF));
+        // The sawtooth four cycles after the test bit let it go, at
+        // the top frequency: 3 on a 6581, and 2 on an 8580, which is
+        // read a cycle late.
+        for (is_8580, read) in [(false, 3), (true, 2)] {
+            let mut v = Third::new(is_8580);
+            v.write(0, 14, 0xFF);
+            v.write(0, 15, 0xFF);
+            v.write(0, 18, 0x08);
+            v.write(10, 18, 0x20);
+            assert_eq!(v.oscillator(14), read);
+        }
+    }
+
+    #[test]
     fn voice_2_starts_a_synchronised_voice_3_over() {
         // Voice 2 at $2000 goes round every 2048 cycles, its top bit
         // rising at 1024; voice 3 at $1000 would take 4096.
-        let mut v = Third::new();
+        let mut v = Third::new(false);
         v.write(0, 8, 0x20);
         v.write(0, 15, 0x10);
         v.write(0, 18, 0x22);
@@ -293,7 +325,7 @@ mod tests {
 
     #[test]
     fn noise_changes_as_often_as_bit_19_rises() {
-        let mut v = Third::new();
+        let mut v = Third::new(false);
         v.write(0, 15, 0x10);
         v.write(0, 18, 0x80);
         // Bit 19 rises at cycle 128 and every 256 after; the register
@@ -316,7 +348,7 @@ mod tests {
         // Attack 0 is 2 ms to the top (255 steps of 9 cycles); decay 0
         // falls to a sustain of 8 and stays; release 0 from there is
         // 5733 cycles, slower the lower it is.
-        let mut v = Third::new();
+        let mut v = Third::new(false);
         v.write(0, 19, 0x00);
         v.write(0, 20, 0x80);
         v.write(0, 18, 0x11);

@@ -541,6 +541,16 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   with no change to the clip's format. A chip past the first that
   the file names (`Head::others`) is left out. Where a tune goes round
   is found by the memory and the chip's registers, not by voice 3.
+  The machine is the reference's driver's (`Cpu::loaded`, `init`,
+  `play`): the registers it calls a routine with, the memory it and
+  a loaded program leave, the bank register and the memory under the
+  chips' registers (`hidden`, `under`), the chip's bus for a
+  register it does not give back (`bus`), CIA 1's interrupt flags
+  (`flags_read`). The cycles are the instruction's own, a branch
+  taken and a page crossed counted; a call's span is to where the
+  next begins, which is when this one ends if it ran past its
+  period. `bare` is the 6502 with memory alone, for the test that
+  holds its instructions to a digest made by another 6502.
 - `sidc::calls` is the registers after each call, as the converter
   runs the tune, for `cargo sid-check` against libsidplayfp
   (`agents/collection.md`).

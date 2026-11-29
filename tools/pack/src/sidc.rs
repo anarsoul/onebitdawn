@@ -58,6 +58,29 @@ const UNIT: u64 = 512;
 const PARTS: u64 = 8;
 /// Where a routine called from here returns to.
 const HOME: u16 = 0xFFF0;
+/// The cycles of a screen the video chip stops the 6502 for, 43 on
+/// each of the 25 lines it fetches a row of characters on, and those
+/// of an interrupt's entry and return around the play routine, by the
+/// reference's driver. They matter to a routine that runs longer than
+/// its period.
+const STOLEN: u64 = 25 * 43;
+const AROUND: u64 = 100;
+
+/// The bank register the reference's driver sets before it calls a
+/// routine at `addr`: the ROMs and the chips' registers, less whatever
+/// the routine is under.
+fn bank(addr: u16) -> u8 {
+    match addr {
+        0..0xA000 => 0x37,
+        0xA000..0xD000 => 0x36,
+        0xD000..0xE000 => 0x34,
+        _ => 0x35,
+    }
+}
+
+/// The cycles a byte stays on the chip's bus, a 6581's and an 8580's
+/// (reSIDfp's figures).
+const LINGER: (u64, u64) = (0x1D00, 0xA2000);
 
 /// The options a tune takes.
 pub const OPTIONS: &[&str] = &["song", "seconds", "mute", "model", "system", "highpass", "passes", "drive", "release", "steps", "rate", "flat", "limiter", "plain"];
@@ -243,16 +266,25 @@ fn table() -> [Option<(Op, Mode)>; 256] {
     ops
 }
 
-/// A 6502 with 64 KB of RAM and a SID's registers at $D400.
-/// The cycles of an instruction, near enough for where an oscillator
-/// is when it is read: a branch as taken, no page crossed.
+/// Whether an instruction takes a cycle more when its indexed address
+/// is in the page after its base's: those that only read. A store or
+/// one that reads and writes takes the cycle whether or not.
+fn waits_on_page(what: Op) -> bool {
+    use Op::*;
+    !matches!(what, Asl | Rol | Lsr | Ror | Dec | Inc | Slo | Rla | Sre | Rra | Dcp | Isc | Sta | Stx | Sty | Sax)
+}
+
+/// The cycles of an instruction, less the one of a branch taken, the
+/// one more of a branch into another page and the one of a read
+/// indexed into the next page (`waits_on_page`), which `Cpu` adds as
+/// it runs.
 fn cycles_of(what: Op, mode: Mode) -> u64 {
     use Op::*;
     match what {
         Jsr | Rts | Rti => 6,
         Brk => 7,
         Jmp => if mode == Ind { 5 } else { 3 },
-        Branch(..) => 3,
+        Branch(..) => 2,
         Pha | Php => 3,
         Pla | Plp => 4,
         Asl | Rol | Lsr | Ror | Dec | Inc | Slo | Rla | Sre | Rra | Dcp | Isc => match mode {
@@ -278,6 +310,8 @@ fn cycles_of(what: Op, mode: Mode) -> u64 {
     }
 }
 
+/// A 6502 with 64 KB of RAM and a SID's registers at $D400, in the
+/// machine a player's driver leaves a tune (`loaded`, `init`, `play`).
 struct Cpu {
     mem: Vec<u8>,
     a: u8,
@@ -317,9 +351,35 @@ struct Cpu {
     /// The carry, overflow and decimal flags and Y a call of the play
     /// routine begins with (`begun`); `None` for the init routine.
     idle: Option<(bool, bool, bool, u8)>,
+    /// X and Y as the driver has them when it calls the init routine
+    /// (`init`); `None` for any other call.
+    entry: Option<(u8, u8)>,
+    /// The instruction in hand indexed into the page after its
+    /// base's.
+    crossed: bool,
     /// Where the chips past the first are (`Head::others`), 0 for
     /// none: a write there is not the first chip's.
     others: [u16; 2],
+    /// What a read of a register the chip does not give finds: the
+    /// byte last on the chip's side of the bus, a write's or a read's,
+    /// until `fades`, the cycle it has leaked away by (`linger` cycles
+    /// after it, by the chip), and nought after.
+    bus: u8,
+    fades: u64,
+    linger: u64,
+    /// CIA 1's interrupt flags (`$DC0D`), which a read clears: the
+    /// times each timer had run out by the last read, the calls of
+    /// the play routine begun (timer A's times, for a tune it calls)
+    /// and the cycle timer B was started at.
+    flagged: [u64; 2],
+    calls: u64,
+    started: u64,
+    /// The memory under the chips' registers, `$D000` to `$DFFF`,
+    /// which a routine reaches by the bank register (`hidden`).
+    under: Vec<u8>,
+    /// The 6502 with memory alone, for the test that holds its
+    /// instructions to another's: no bank register, no bus.
+    bare: bool,
     /// What a scan watches the routine with; the converter has none.
     probe: Option<Box<scan::Probe>>,
 }
@@ -351,16 +411,44 @@ impl Cpu {
             due: 0,
             began: 0,
             timed: false,
-            third: third::Third::new(),
+            third: third::Third::new(false),
             idle: None,
+            entry: None,
+            crossed: false,
             others: [0; 2],
+            bus: 0,
+            fades: 0,
+            linger: LINGER.0,
+            flagged: [0; 2],
+            calls: 0,
+            started: 0,
+            under: vec![0; 0x1000],
+            bare: false,
             probe: None,
         }
     }
 
     // Memory.
 
+    /// Whether an address is of the memory under the chips' registers
+    /// with the bank register set to show it: the register's bit 2
+    /// clear, or its two low bits, a bit the direction register
+    /// (`$00`) makes an input being high. (The character ROM a read
+    /// may find there instead is not had.)
+    fn hidden(&self, addr: u16) -> bool {
+        let lines = self.mem[1] | !self.mem[0];
+        !self.bare && (0xD000..0xE000).contains(&addr) && (lines & 4 == 0 || lines & 3 == 0)
+    }
+
     fn read(&mut self, addr: u16) -> u8 {
+        if self.hidden(addr) {
+            return self.under[addr as usize - 0xD000];
+        }
+        if addr == 1 && !self.bare {
+            // The bank register's pins: an output as written, the
+            // inputs high but the three that are not.
+            return self.mem[1] & self.mem[0] | !self.mem[0] & 0x1F;
+        }
         if let Some(probe) = &mut self.probe {
             probe.read(addr);
         }
@@ -368,17 +456,27 @@ impl Cpu {
             return 0;
         }
         if (0xD400..0xD800).contains(&addr) {
+            // The paddles are not there (all ones), voice 3 is read
+            // as it is, and any other register is the bus.
             let register = addr & 0x1F;
-            if register == 0x1B {
-                return self.third.oscillator(self.cycles);
+            if self.bare && !matches!(register, 0x1B | 0x1C) {
+                return self.mem[addr as usize];
             }
-            if register == 0x1C {
-                return self.third.level(self.cycles);
-            }
+            let value = match register {
+                0x19 | 0x1A => 0xFF,
+                0x1B => self.third.oscillator(self.cycles),
+                0x1C => self.third.level(self.cycles),
+                _ if self.cycles < self.fades => return self.bus,
+                _ => return 0,
+            };
+            (self.bus, self.fades) = (value, self.cycles + self.linger);
+            return value;
         } else if addr == 0xDC04 {
             return self.timer() as u8;
         } else if addr == 0xDC05 {
             return (self.timer() >> 8) as u8;
+        } else if addr == 0xDC0D {
+            return self.flags_read();
         } else if addr == 0xD012 {
             // The raster line: something that moves, for a routine
             // that waits on it.
@@ -389,8 +487,15 @@ impl Cpu {
     }
 
     fn write(&mut self, addr: u16, value: u8) {
+        if self.hidden(addr) {
+            self.under[addr as usize - 0xD000] = value;
+            return;
+        }
         if let Some(probe) = &mut self.probe {
             probe.write(addr, value, self.mem[addr as usize]);
+        }
+        if addr == 0xDC0F && value & 1 != 0 && self.mem[0xDC0F] & 1 == 0 {
+            self.started = self.cycles;
         }
         self.mem[addr as usize] = value;
         if self.other(addr) {
@@ -398,6 +503,7 @@ impl Cpu {
             return;
         }
         if (0xD400..0xD800).contains(&addr) {
+            (self.bus, self.fades) = (value, self.cycles + self.linger);
             let register = (addr & 0x1F) as usize;
             if register < REGS {
                 if register == 24 {
@@ -434,7 +540,7 @@ impl Cpu {
         self.unwritten = self.volume_writes == 0;
         self.idle = Some((self.c, self.v, self.d, self.y));
         self.timed = head.timed(song);
-        self.period = head.cycles(song, ntsc, self.word(0xDC04));
+        self.period = head.cycles(song, ntsc, self.latch());
         self.due = self.cycles + self.period;
     }
 
@@ -443,27 +549,81 @@ impl Cpu {
     /// count of the machine's sixty interrupts a second.
     fn loaded(head: &Head, ntsc: bool) -> Self {
         let mut cpu = Cpu::new();
+        // The memory nothing has written, as the reference's machine
+        // powers on with it past the pages its driver clears: runs
+        // of four bytes of ones and of noughts, the other way round
+        // every 16 KB.
+        for (addr, byte) in cpu.mem.iter_mut().enumerate().skip(0x3FF) {
+            *byte = if (addr >> 14 & 1 != 0) != ((2..6).contains(&(addr & 7))) { 0xFF } else { 0 };
+        }
         cpu.mem[head.load..head.load + head.data.len()].copy_from_slice(head.data);
-        cpu.mem[1] = 0x37;
+        // What of it lies where the chips' registers are is the
+        // memory under them, and the registers begin at nought.
+        cpu.under.copy_from_slice(&cpu.mem[0xD000..0xE000]);
+        cpu.mem[0xD000..0xE000].fill(0);
+        // What BASIC keeps of a program it loaded: its end three times
+        // over and where it starts, which a tune may find where it
+        // left its own variables unset.
+        let end = (head.load + head.data.len()) as u16;
+        for at in [0x2D, 0x2F, 0x31, 0xAE] {
+            (cpu.mem[at], cpu.mem[at + 1]) = (end as u8, (end >> 8) as u8);
+        }
+        (cpu.mem[0xAC], cpu.mem[0xAD]) = (head.load as u8, (head.load >> 8) as u8);
+        (cpu.mem[0], cpu.mem[1]) = (0x2F, 0x37);
+        cpu.mem[0x02A6] = !ntsc as u8;
         let (.., timer) = if ntsc { NTSC } else { PAL };
         (cpu.mem[0xDC04], cpu.mem[0xDC05]) = (timer as u8, (timer >> 8) as u8);
         cpu.others = head.others;
+        cpu.third = third::Third::new(head.is_8580());
+        cpu.linger = if head.is_8580() { LINGER.1 } else { LINGER.0 };
         cpu
+    }
+
+    /// The init routine called for a song (from 1) as the reference's
+    /// driver calls it: the song in A, and in X and Y what the driver
+    /// last loaded there, which is no part of the format but is what
+    /// a tune that reads them meets in a player. X is the low byte of
+    /// where the driver's interrupt routine is (the driver is at the
+    /// start of a page), or for a song the timer calls the 1 that
+    /// starts it; Y is the raster line of the screen's interrupt,
+    /// nought; the flags are the interrupt's mask alone.
+    fn init(&mut self, head: &Head, song: usize) -> Result<(), String> {
+        self.entry = Some(if head.timed(song) {
+            self.mem[0xDC0E] = 1;
+            (0x01, 0x00)
+        } else {
+            (0xA8, 0x00)
+        });
+        let init = if head.init != 0 { head.init } else { head.load } as u16;
+        self.mem[1] = bank(init);
+        let went = self.call(init, (song - 1) as u8);
+        self.entry = None;
+        went
     }
 
     /// A call of the play routine; the cycles to the one after it.
     /// A timer the routine writes counts from its new number after
     /// it next runs out, so this call's wait is the old one's and
-    /// the next call's the new.
+    /// the next call's the new. The bank register is the driver's
+    /// at every call, whatever the last one left.
     fn play(&mut self, head: &Head, song: usize, ntsc: bool) -> Result<u64, String> {
-        let span = self.period;
+        self.mem[1] = bank(head.play as u16);
         self.call(head.play as u16, 0)?;
+        // What the routine's own cycles leave out: the screen takes
+        // the bus from the 6502 for `STOLEN` cycles of each of its
+        // frames, and the interrupt's way in and out is `AROUND`.
+        let (_, screen, _) = if ntsc { NTSC } else { PAL };
+        self.cycles += (self.cycles - self.began) * STOLEN / screen + AROUND;
+        // The next call begins when it is due, or when this one ends
+        // if that is later: a routine slower than its period is
+        // called as fast as it runs.
+        let span = self.cycles.max(self.due) - self.began;
         if self.unwritten && self.volume_writes == 0 {
             self.sid[24] = 0x0F;
             self.writes.insert(0, (24, 0x0F));
         }
         self.unwritten = false;
-        self.period = head.cycles(song, ntsc, self.word(0xDC04));
+        self.period = head.cycles(song, ntsc, self.latch());
         Ok(span)
     }
 
@@ -473,14 +633,44 @@ impl Cpu {
     /// began, and for one that started it; else the number it was
     /// given.
     fn timer(&self) -> u16 {
-        let latch = self.word(0xDC04) as u64;
+        let latch = self.latch() as u64;
         if self.timed && self.idle.is_some() {
             (self.period - 1 - (self.cycles - self.began + LATENCY) % self.period) as u16
-        } else if self.at(0xDC0E) & 1 != 0 {
+        } else if self.mem[0xDC0E] & 1 != 0 {
             (latch - self.cycles % (latch + 1)) as u16
         } else {
             latch as u16
         }
+    }
+
+    /// A read of CIA 1's interrupt flags, which a routine called by
+    /// one timer asks which of the two it was: timer A's bit, with
+    /// the interrupt's, once in a call of a tune it calls (or when it
+    /// has run out since the last read, for a tune that started it);
+    /// timer B's when it has run out since the last read. Timer B has
+    /// no interrupt here: the driver lets timer A's alone through.
+    fn flags_read(&mut self) -> u8 {
+        let mut flags = 0;
+        let a = if self.timed && self.idle.is_some() {
+            self.calls
+        } else if self.mem[0xDC0E] & 1 != 0 {
+            self.cycles / (self.latch() as u64 + 1)
+        } else {
+            0
+        };
+        if a > self.flagged[0] {
+            flags |= if self.timed { 0x81 } else { 0x01 };
+        }
+        let b = if self.mem[0xDC0F] & 1 != 0 {
+            (self.cycles - self.started) / ((self.mem[0xDC06] as u64 | (self.mem[0xDC07] as u64) << 8) + 1)
+        } else {
+            self.flagged[1]
+        };
+        if b > self.flagged[1] {
+            flags |= 0x02;
+        }
+        self.flagged = [a, b];
+        flags
     }
 
     /// Whether an address is a chip's past the first.
@@ -488,8 +678,13 @@ impl Cpu {
         addr >= 0xD400 && self.others.contains(&(addr & !0x1F))
     }
 
+    /// CIA 1's timer A as last written: what it counts from.
+    fn latch(&self) -> u16 {
+        self.mem[0xDC04] as u16 | (self.mem[0xDC05] as u16) << 8
+    }
+
     fn at(&self, addr: u16) -> u8 {
-        self.mem[addr as usize]
+        if self.hidden(addr) { self.under[addr as usize - 0xD000] } else { self.mem[addr as usize] }
     }
 
     fn word(&self, addr: u16) -> u16 {
@@ -556,17 +751,23 @@ impl Cpu {
                     Zpx => m.wrapping_add(self.x) as u16,
                     Zpy => m.wrapping_add(self.y) as u16,
                     Izx => zero(self, m.wrapping_add(self.x)),
-                    _ => zero(self, m).wrapping_add(self.y as u16),
+                    _ => {
+                        let base = zero(self, m);
+                        self.crossed = base as u8 > !self.y;
+                        base.wrapping_add(self.y as u16)
+                    }
                 }
             }
             _ => {
                 self.pc = pc.wrapping_add(2);
                 let addr = self.word(pc);
-                match mode {
-                    Abx => addr.wrapping_add(self.x as u16),
-                    Aby => addr.wrapping_add(self.y as u16),
-                    _ => addr,
-                }
+                let index = match mode {
+                    Abx => self.x,
+                    Aby => self.y,
+                    _ => 0,
+                };
+                self.crossed = addr as u8 > !index;
+                addr.wrapping_add(index as u16)
             }
         }
     }
@@ -739,7 +940,11 @@ impl Cpu {
                 let offset = self.at(self.pc) as i8;
                 self.pc = self.pc.wrapping_add(1);
                 if *self.flag(flag) == want {
-                    self.pc = self.pc.wrapping_add(offset as u16);
+                    // A branch taken is a cycle more, and one into
+                    // another page two.
+                    let to = self.pc.wrapping_add(offset as u16);
+                    self.cycles += 1 + ((to ^ self.pc) >> 8 != 0) as u64;
+                    self.pc = to;
                 }
             }
             Op::Jmp => {
@@ -862,13 +1067,24 @@ impl Cpu {
 
     fn call_within(&mut self, addr: u16, a: u8, runaway: usize) -> Result<(), String> {
         (self.a, self.x, self.y, self.sp) = (a, 0, 0, 0xFF);
+        if let Some((x, y)) = self.entry {
+            (self.x, self.y) = (x, y);
+            (self.n, self.v, self.d, self.i, self.z, self.c) = (false, false, false, true, false, false);
+        }
         if let Some((c, v, d, y)) = self.idle {
-            // The driver's LDA #0 before the call, in an interrupt.
+            // The driver's LDA #0 before the call, in an interrupt
+            // the KERNAL's entry has pushed the registers of: X is
+            // the stack pointer it took, and the stack is that deep.
+            (self.x, self.sp) = (0xF9, 0xF8);
             (self.c, self.v, self.d, self.y) = (c, v, d, y);
             (self.n, self.z, self.i) = (false, true, true);
+            // The interrupt that came while the last call ran is taken
+            // now, late, and any after that one are lost: the next is
+            // due at the first of its times after this.
             self.cycles = self.cycles.max(self.due);
             self.began = self.cycles;
-            self.due += self.period;
+            self.due += self.period * ((self.began - self.due) / self.period + 1);
+            self.calls += 1;
         }
         self.push(((HOME - 1) >> 8) as u8);
         self.push((HOME - 1) as u8);
@@ -886,7 +1102,9 @@ impl Cpu {
                 probe.instruction(self.pc.wrapping_sub(1), code, what, self.d);
             }
             self.cycles += cycles_of(what, mode);
+            self.crossed = false;
             self.run(what, mode)?;
+            self.cycles += (self.crossed && waits_on_page(what)) as u64;
         }
         Err(format!("the routine at ${addr:04X} does not return"))
     }
@@ -900,7 +1118,7 @@ impl Cpu {
             h1 = (h1 ^ w).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(31);
             h2 = (h2.rotate_left(27) ^ w).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (h2 >> 29);
         };
-        for chunk in self.mem.as_chunks::<8>().0 {
+        for chunk in self.mem.as_chunks::<8>().0.iter().chain(self.under.as_chunks::<8>().0) {
             mix(u64::from_le_bytes(*chunk));
         }
         for chunk in self.sid.chunks(8) {
@@ -1217,7 +1435,7 @@ pub fn calls(file: &[u8], song: usize, seconds: f64) -> Result<Calls, String> {
     let ntsc = head.ntsc();
     let (clock, ..) = if ntsc { NTSC } else { PAL };
     let mut cpu = Cpu::loaded(&head, ntsc);
-    cpu.call(if head.init != 0 { head.init } else { head.load } as u16, (song - 1) as u8).map_err(|e| format!("init: {e}"))?;
+    cpu.init(&head, song).map_err(|e| format!("init: {e}"))?;
     cpu.begun(&head, song, ntsc);
     let cycles = cpu.period;
     let limit = (seconds * clock as f64 / cycles as f64).round_ties_even() as u64 * cycles;
@@ -1260,7 +1478,7 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
         return Err("an RSID, which needs the whole C64 (its interrupts and KERNAL), not just a 6502".into());
     }
     let head = Head::parse(file)?;
-    let Head { load, init, play, songs, data, .. } = head;
+    let Head { load, play, songs, data, .. } = head;
     let (name, author, released) = (&head.name, &head.author, &head.released);
     if play == 0 {
         return Err("no play address; the tune hooks the C64's interrupts itself, which this does not run".into());
@@ -1277,7 +1495,7 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     let is_8580 = shape.model_8580.unwrap_or(head.is_8580());
 
     let mut cpu = Cpu::loaded(&head, ntsc);
-    cpu.call(if init != 0 { init } else { load } as u16, (song - 1) as u8)?;
+    cpu.init(&head, song)?;
     cpu.begun(&head, song, ntsc);
     let cycles = cpu.period;
     let seconds = if shape.seconds != 0.0 { shape.seconds } else { 600.0 };
@@ -1437,14 +1655,16 @@ mod tests {
     #[test]
     fn the_calls_are_the_registers_after_each() {
         // A PSID of one song, PAL, called by the screen: init at
-        // $1000 sets the volume, play at $1003 counts in register 0.
+        // $1000 sets the volume, play at $1003 counts in register 0
+        // (by way of memory: the chip does not give a register back).
         let mut file = vec![0; 0x7C];
         file[..4].copy_from_slice(b"PSID");
         (file[5], file[7], file[8], file[10], file[12], file[13], file[15], file[17], file[0x77]) = (2, 0x7C, 0x10, 0x10, 0x10, 3, 1, 1, 0x04);
         #[rustfmt::skip]
         file.extend([
-            0x4C, 0x07, 0x10,                   // JMP $1007
-            0xEE, 0x00, 0xD4, 0x60,             // INC $D400, RTS
+            0x4C, 0x0B, 0x10,                   // JMP $100B
+            0xE6, 0xFB, 0xA5, 0xFB,             // INC $FB, LDA $FB
+            0x8D, 0x00, 0xD4, 0x60,             // STA $D400, RTS
             0xA9, 0x0F, 0x8D, 0x18, 0xD4, 0x60, // LDA #$0F, STA $D418, RTS
         ]);
         let run = calls(&file, 0, 0.1).unwrap();
@@ -1463,15 +1683,15 @@ mod tests {
         // An init routine that leaves the volume alone: 15, as the
         // reference's machine starts with it, and the clip's first
         // write. One that writes nought has nought.
-        file[0x7C + 8] = 0x0A;
-        file[0x7C + 10] = 0x17;
+        file[0x7C + 12] = 0x0A;
+        file[0x7C + 14] = 0x17;
         let run = calls(&file, 0, 0.1).unwrap();
         assert_eq!((run.begun[23], run.calls[0][24], run.calls[4][24]), (0x0A, 0x0F, 0x0F));
         let mut shape = Shape::new(Output::Speaker);
         (shape.plain, shape.seconds) = (true, 0.1);
         let clip = convert(&file, &shape, &mut Vec::new()).unwrap();
         assert_eq!(clip[HEADER..HEADER + 4], [24, 0x0F, 23, 0x0A]);
-        (file[0x7C + 8], file[0x7C + 10]) = (0, 0x18);
+        (file[0x7C + 12], file[0x7C + 14]) = (0, 0x18);
         let run = calls(&file, 0, 0.1).unwrap();
         assert_eq!((run.calls[0][24], run.calls[4][24]), (0, 0));
     }
@@ -1513,8 +1733,9 @@ mod tests {
         // is the number the call before left.
         #[rustfmt::skip]
         let file = timed(&[
-            0x4C, 0x12, 0x10,                   // JMP $1012
-            0xEE, 0x00, 0xD4,                   // INC $D400
+            0x4C, 0x16, 0x10,                   // JMP $1016
+            0xE6, 0xFB, 0xA5, 0xFB,             // INC $FB, LDA $FB
+            0x8D, 0x00, 0xD4,                   // STA $D400
             0xAD, 0x00, 0xC0, 0x49, 0x60,       // LDA $C000, EOR #$60
             0x8D, 0x00, 0xC0, 0x8D, 0x05, 0xDC, // STA $C000, STA $DC05
             0x60,                               // RTS
@@ -1537,6 +1758,142 @@ mod tests {
         // The length is the waits', not a count of calls: nine calls
         // and the frame a cut tune ends with.
         assert_eq!(u32::from_le_bytes(clip[12..16].try_into().unwrap()), 125);
+    }
+
+    /// A PSID of one song, PAL, called by the screen: `init` at
+    /// $1000, `play` at $1003, the code from $1000.
+    fn screened(code: &[u8]) -> Vec<u8> {
+        let mut file = timed(code);
+        file[0x15] = 0;
+        file
+    }
+
+    #[test]
+    fn the_machine_is_as_a_players_driver_leaves_it() {
+        // init puts in the registers what it finds: X and Y, the
+        // KERNAL's word of the machine, the end BASIC keeps of what
+        // it loaded, the bank register and its directions, and two
+        // bytes of memory nobody wrote.
+        #[rustfmt::skip]
+        let file = screened(&[
+            0x4C, 0x04, 0x10, 0x60,             // JMP $1004; play: RTS
+            0x8E, 0x00, 0xD4, 0x8C, 0x01, 0xD4, // STX $D400, STY $D401
+            0xAD, 0xA6, 0x02, 0x8D, 0x02, 0xD4, // LDA $02A6, STA $D402
+            0xA5, 0x2D, 0x8D, 0x03, 0xD4,       // LDA $2D, STA $D403
+            0xA5, 0x01, 0x8D, 0x05, 0xD4,       // LDA $01, STA $D405
+            0xA5, 0x00, 0x8D, 0x06, 0xD4,       // LDA $00, STA $D406
+            0xAD, 0x00, 0xC0, 0x8D, 0x08, 0xD4, // LDA $C000, STA $D408
+            0xAD, 0x02, 0xC0, 0x8D, 0x07, 0xD4, // LDA $C002, STA $D407
+            0x60,
+        ]);
+        let run = calls(&file, 0, 0.1).unwrap();
+        assert_eq!(run.begun[..9], [0xA8, 0, 1, 0x2C, 0, 0x37, 0x2F, 0, 0xFF]);
+        // A song the timer calls has the 1 that started it in X.
+        let mut file = file;
+        file[0x15] = 1;
+        assert_eq!(calls(&file, 0, 0.1).unwrap().begun[..2], [1, 0]);
+    }
+
+    #[test]
+    fn the_bank_register_shows_the_memory_under_the_chip() {
+        // play banks the registers out, writes and reads where the
+        // chip was, banks them in and writes what it read: the first
+        // write is memory's, and the next call has the registers
+        // again whatever this one left.
+        #[rustfmt::skip]
+        let file = screened(&[
+            0x4C, 0x1D, 0x10,                   // JMP $101D
+            0xEE, 0x02, 0xD4,                   // INC $D402
+            0xA9, 0x34, 0x85, 0x01,             // LDA #$34, STA $01
+            0xA9, 0x55, 0x8D, 0x00, 0xD4,       // LDA #$55, STA $D400
+            0xAD, 0x00, 0xD4,                   // LDA $D400
+            0xA2, 0x37, 0x86, 0x01,             // LDX #$37, STX $01
+            0x8D, 0x01, 0xD4,                   // STA $D401
+            0xA9, 0x34, 0x85, 0x01, 0x60,       // LDA #$34, STA $01, RTS
+        ]);
+        let run = calls(&file, 0, 0.1).unwrap();
+        // The INC reads a register the chip does not give: nought,
+        // with nothing on the bus so long after the last write.
+        assert_eq!(run.calls.iter().map(|call| [call[0], call[1], call[2]]).collect::<Vec<_>>(), [[0, 0x55, 1]; 5]);
+    }
+
+    #[test]
+    fn a_register_not_given_is_the_bus_and_the_flags_are_the_timers() {
+        // play, called by timer A: the bus as the last call left it,
+        // the interrupt flags twice, a write and the bus after it.
+        #[rustfmt::skip]
+        let mut file = timed(&[
+            0x4C, 0x20, 0x10,
+            0xAD, 0x03, 0xD4, 0x8D, 0x06, 0xD4, // LDA $D403, STA $D406
+            0xAD, 0x0D, 0xDC, 0x8D, 0x02, 0xD4, // LDA $DC0D, STA $D402
+            0xAD, 0x0D, 0xDC, 0x8D, 0x05, 0xD4, // LDA $DC0D, STA $D405
+            0xA9, 0x5A, 0x8D, 0x00, 0xD4,       // LDA #$5A, STA $D400
+            0xAD, 0x03, 0xD4, 0x8D, 0x01, 0xD4, // LDA $D403, STA $D401
+            0x60,
+        ]);
+        // A 6581's bus has leaked away by the next call, an 8580's
+        // has not; timer A's flag is read once a call.
+        for (flags, bus) in [(0x14, 0), (0x24, 0x5A)] {
+            file[0x77] = flags;
+            let run = calls(&file, 0, 0.1).unwrap();
+            assert_eq!(run.calls[1][..7], [0x5A, 0x5A, 0x81, 0, 0, 0, bus]);
+        }
+        // Timer B, which the init routine starts at $7F00 (it runs
+        // into the same code): it runs out once in two calls of the
+        // default sixty a second.
+        file[0x7C + 0x20..].copy_from_slice(&[0xEA]);
+        #[rustfmt::skip]
+        file.extend([
+            0xA9, 0x7F, 0x8D, 0x07, 0xDC,       // LDA #$7F, STA $DC07
+            0xA9, 0x01, 0x8D, 0x0F, 0xDC, 0x60, // LDA #$01, STA $DC0F, RTS
+        ]);
+        let run = calls(&file, 0, 0.2).unwrap();
+        assert_eq!(run.calls.iter().take(6).map(|call| call[2]).collect::<Vec<_>>(), [0x81, 0x83, 0x81, 0x83, 0x81, 0x83]);
+    }
+
+    #[test]
+    fn a_routine_slower_than_its_period_is_called_when_it_ends() {
+        // The second call counts for some two and three quarters of a
+        // screen: the third comes as it ends, and the interrupt that
+        // came second in it is lost, so the fourth is on the screen's
+        // time again.
+        #[rustfmt::skip]
+        let file = screened(&[
+            0x4C, 0x15, 0x10,
+            0xE6, 0xFB, 0xA5, 0xFB, 0xC9, 0x02, // INC $FB, LDA $FB, CMP #2
+            0xD0, 0x0A,                         // BNE $1015
+            0xA0, 0x28, 0xA2, 0x00,             // LDY #40, LDX #0
+            0xCA, 0xD0, 0xFD,                   // DEX, BNE $100F
+            0x88, 0xD0, 0xF8,                   // DEY, BNE $100D
+            0x60,
+        ]);
+        let run = calls(&file, 0, 0.2).unwrap();
+        assert_eq!((run.spans[0], run.spans[3]), (19656, 19656));
+        assert!(run.spans[1] > 2 * 19656 && run.spans[1] < 3 * 19656, "{}", run.spans[1]);
+        assert_eq!(run.spans[1] + run.spans[2], 3 * 19656);
+    }
+
+    #[test]
+    fn a_branch_taken_and_a_page_crossed_are_cycles() {
+        let mut cpu = Cpu::new();
+        #[rustfmt::skip]
+        cpu.mem[0x2000..0x200D].copy_from_slice(&[
+            0xA2, 0x01,       // LDX #1: 2
+            0xBD, 0xFF, 0x20, // LDA $20FF,X, into the next page: 5
+            0x9D, 0xFF, 0x20, // STA $20FF,X: 5 wherever
+            0xD0, 0x00,       // BNE, taken: 3
+            0xF0, 0x00,       // BEQ, not taken: 2
+            0x60,             // RTS: 6
+        ]);
+        cpu.mem[0x2100] = 1;
+        cpu.call(0x2000, 0).unwrap();
+        assert_eq!(cpu.cycles, 23);
+        // A branch into another page is one more: BNE at $20FD to
+        // $2101.
+        let mut cpu = Cpu::new();
+        cpu.mem[0x20FB..0x2102].copy_from_slice(&[0xA2, 0x01, 0xD0, 0x02, 0xEA, 0xEA, 0x60]);
+        cpu.call(0x20FB, 0).unwrap();
+        assert_eq!(cpu.cycles, 2 + 4 + 6);
     }
 
     #[test]
@@ -1592,6 +1949,7 @@ mod tests {
                 continue;
             }
             let mut cpu = Cpu::new();
+            cpu.bare = true;
             for k in 0..2048 {
                 cpu.mem[32 * k..32 * k + 32].copy_from_slice(&Sha256::digest(format!("cpu{seed}.{k}")));
             }

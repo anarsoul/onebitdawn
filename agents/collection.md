@@ -312,6 +312,7 @@ builds into `target/sidref` when its source is newer (`c++`,
 cargo sid-scan --index local/sid.tsv --with 'read:osc3>100' --top 40 --paths > list.txt
 cargo sid-check --list list.txt > check.tsv        # a line a tune, the totals on the other stream
 cargo sid-check --seconds 10 --show 5 tune.sid     # the first calls that differ, ours over the reference's
+cargo sid-check --exact tune.sid                   # against the library's exact chip (reSIDfp), five times slower
 target/sidref tune.sid 0 5                         # the reference alone: the time in cycles, the registers
 ```
 
@@ -336,16 +337,21 @@ index: what it asked of the machine (`read:osc3`, `read:timer`,
 What the library gives, and what follows from it:
 
 - No word of a write, only the registers as last written
-  (`getSidStatus`), so the program looks every 200 cycles and
-  prints a change. What is held is the registers at a call's end,
-  which is what a clip holds; two writes of a register within a
-  call are not seen apart.
+  (`getSidStatus`), so the program looks every 200 events (fewer
+  for a tune called more often than a screen, a 64th of its
+  shortest wait) and prints a change, which is so some hundreds of
+  cycles late. What is held is the registers at a call's end, which
+  is what a clip holds; two writes of a register within a call are
+  not seen apart.
 - `play(n)` runs n events of its scheduler, not n cycles, and its
   clock is in milliseconds. The time is counted from the samples
   the lite chip (`SIDLiteBuilder`, the cheapest) makes: one every
   `(clock << 4) / rate` sixteenths of a cycle, 20.5 cycles on a PAL
-  machine at 48 kHz. The program holds that to the library's
-  milliseconds at the end and fails if they part.
+  machine at 48 kHz. The exact chip's two resamplers each take a
+  whole number of 1024ths of a cycle, by way of a rate between them
+  (20.52153 cycles on a PAL machine, not the 20.526 the rates give).
+  The program holds its count to the library's milliseconds at the
+  end and fails if they part.
 - `getCia1TimerA` is not the count the tune set: it cannot say the
   tempo.
 - `powerOnDelay` is random unless set; it is 0 here.
@@ -359,19 +365,66 @@ What the library gives, and what follows from it:
   ends, and the periods the reference's init routine took are the
   shift at which the fewest calls differ. What the init routine
   left is not held by itself: the reference's first call may come
-  in the period its init routine ended in.
+  in the period its init routine ended in. Its timer and its
+  raster interrupt run from before the init routine, so after an
+  init routine longer than a period the first call comes at once
+  and the second before a period is out: a first call that alone
+  differs is not counted, and a tune of a changing tempo is looked
+  for with its first span left out as well.
 - Its lite chip renews voice 3's oscillator and envelope, as a
   routine reads them, once a sample; the converter has them at the
-  cycle of the read (`sidc/third.rs`), with a 6502 that counts its
-  cycles by a table (a branch as taken, no page crossed) and no
-  cycles for the interrupt. A tune that takes a slow wave from them
-  agrees with the reference in most calls and is a step of the
-  pulse width or the pitch off in the rest; one that takes a random
-  number agrees in none, and neither is wrong.
+  cycle of the read (`sidc/third.rs`), with a 6502 that counts an
+  instruction's own cycles and none the screen steals within a
+  call. A tune that takes a slow wave from them agrees with the
+  reference in most calls and is a step of the pulse width or the
+  pitch off in the rest, against the exact chip too; one that takes
+  a random number agrees in none, and neither is wrong.
+- Its lite chip answers nought to a read of a register the chip
+  does not give back; the exact one answers the bus, the last byte
+  written, for 7424 cycles on a 6581 and 663 552 on an 8580, and so
+  does the converter. A tune that does `DEC $D409` differs from the
+  one and is the same as the other: `--exact` is for such.
+- Both its chips read the triangle with the sawtooth as the
+  sawtooth's bits each ANDed with the one below it, and an 8580's
+  triangle and sawtooth a cycle late: the two ways a routine asks
+  which chip it runs on (the top value read from the two together,
+  under or over `$C0`; the sawtooth four cycles after the test bit
+  lets go, 3 or 2).
+- Its driver (`psiddrv.a65`) calls the init routine with the song
+  in A, the flags the interrupt's mask alone, Y nought and in X the
+  low byte of its interrupt routine's address (`$A8`: the driver is
+  at the start of a page), or 1 for a song the timer calls; and the
+  play routine from the KERNAL's interrupt entry, so with X the
+  stack pointer (`$F9`), A nought, and Y and the carry, overflow
+  and decimal flags as the init routine left them. Before each it
+  sets the bank register by where the routine is (`$37` under
+  `$A000`, `$36` to `$D000`, `$34` to `$E000`, `$35` over), and the
+  routine may change it: the converter keeps the memory under the
+  chips' registers apart (`Cpu::hidden`).
+- Its memory: noughts to `$3FF`, with the direction register at
+  `$2F`, the bank register read back as its pins, the KERNAL's PAL
+  flag (`$02A6`), and BASIC's word of the program it loaded, the
+  end three times from `$2D` and the start and the end at `$AC`;
+  the rest powers on as four bytes of noughts and four of ones by
+  turns, the other way round every 16 KB. A tune that reads what
+  it never wrote reads these.
+- An interrupt that comes while the play routine still runs is
+  taken when it ends, and one after that is lost. The converter
+  does the same by the cycles it counts, with the screen's stolen
+  ones as a share after a call (`STOLEN`) and the interrupt's own
+  (`AROUND`); a tune whose routine runs past its period in many
+  calls parts from the reference all the same, which counts every
+  cycle where it falls.
 - A tune that writes the timer that calls it has no one period.
   The converter takes each call's wait from the timer as the call
   before left it, and the check looks for the reference's first
   call a little before each of its early changes (`uneven`), with
   no word of `spread` for such a tune.
 - It has no KERNAL here (no ROM files on the host), so a tune that
-  calls one runs on the library's stand-in.
+  calls one runs on the library's stand-in; the converter has none
+  and stops such a tune on a BRK.
+- Its source is not on the host: what is said of the driver and the
+  memory here is read from the library's repository at the
+  version's tag (`src/psiddrv.a65`, `src/psiddrv.cpp`,
+  `src/player.cpp`, `src/sidtune/SidTuneBase.cpp`,
+  `src/c64/Banks/`, `src/c64/CPU/mos6510.cpp`).

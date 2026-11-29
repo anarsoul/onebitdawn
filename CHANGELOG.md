@@ -180,6 +180,22 @@ from `http://<ip>/update`; its settings survive the update.
   the first chip's, which made noise of both (on `next`, for the
   release after v0.5).
 
+- The pack maker gives a C64 tune the memory under the sound chip's
+  addresses when the tune switches it in; what such a tune kept
+  there was written to the chip as notes and the filter (on `next`,
+  for the release after v0.5).
+
+- The pack maker starts a C64 tune in the machine a SID player
+  leaves it: the registers and the memory as its driver and a loaded
+  program leave them, the chip answering a read as a 6581 or an 8580
+  does, the timers' interrupt flags. Tunes that count on any of it
+  played other notes, another filter or nothing in a voice (on
+  `next`, for the release after v0.5).
+
+- The pack maker plays a C64 tune whose routine runs longer than the
+  time between two calls at the speed a C64 does; it was played too
+  fast (on `next`, for the release after v0.5).
+
 ## [0.5] - 2026-11-28
 
 ### Changed

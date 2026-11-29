@@ -9,7 +9,7 @@
 //! `pkg-config libsidplayfp`), for the registers the library's C64
 //! leaves the chip with as they change.
 //!
-//!     cargo sid-check [--seconds N] [--show N] [--jobs N] [--list FILE] path…
+//!     cargo sid-check [--seconds N] [--show N] [--jobs N] [--exact] [--list FILE] path…
 //!
 //! A path is a file or a folder, searched to its bottom for `.sid`,
 //! and `path#N` is song N of a file; `--list` names a file of paths,
@@ -17,8 +17,10 @@
 //! it went, the calls held, the first that differs and how many do,
 //! the registers that differ with the calls of each, the path. Then
 //! the totals. `--show N` adds the first N differing calls of each
-//! tune, the converter's registers over the reference's. It exits
-//! with 1 unless every tune is the same.
+//! tune, the converter's registers over the reference's. `--exact`
+//! is the library's exact chip (reSIDfp) for its lite one, some five
+//! times slower: for a tune that reads the chip. It exits with 1
+//! unless every tune is the same.
 //!
 //! How it goes is `same`, or how it differs:
 //!
@@ -44,8 +46,11 @@
 //! the timer that calls it has no one period: there the reference's
 //! first call is looked for a little before each of its early
 //! changes, and its registers read just before each of the
-//! converter's later calls is due. The bits the chip has
-//! no use for are left out. `agents/collection.md` has the rest.
+//! converter's later calls is due. The reference's first call comes
+//! when its init routine ends if that took a period or more, and its
+//! second soon after: a first call that alone differs is not
+//! counted. The bits the chip has no use for are left out.
+//! `agents/collection.md` has the rest.
 
 use std::collections::BTreeMap;
 use std::panic::catch_unwind;
@@ -138,8 +143,8 @@ struct Heard {
     changes: Vec<(u64, Regs)>,
 }
 
-fn hear(program: &Path, path: &Path, song: usize, seconds: f64) -> Result<Heard, String> {
-    let out = Command::new(program).arg(path).arg(song.to_string()).arg(seconds.to_string()).output().map_err(|e| format!("{}: {e}", program.display()))?;
+fn hear(program: &Path, path: &Path, song: usize, seconds: f64, step: u64, exact: bool) -> Result<Heard, String> {
+    let out = Command::new(program).arg(path).arg(song.to_string()).arg(seconds.to_string()).arg(step.to_string()).args(exact.then_some("fp")).output().map_err(|e| format!("{}: {e}", program.display()))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -295,14 +300,15 @@ fn uneven(ours: &Calls, heard: &Heard, mine: &[Regs]) -> Option<(Vec<Regs>, usiz
         ends.push(at);
     }
     let last = (heard.seconds * ours.clock as f64) as u64;
-    let theirs_from = |began: u64, stop: usize| -> Option<Vec<Regs>> {
+    let theirs_from = |began: i64, stop: usize| -> Option<Vec<Regs>> {
         let mut out = Vec::new();
         let mut differing = 0;
         for (n, &end) in ends.iter().enumerate() {
-            if began + end > last {
+            let end = (began + end as i64).max(0) as u64;
+            if end > last {
                 break;
             }
-            let before = times.partition_point(|&t| t < began + end);
+            let before = times.partition_point(|&t| t < end);
             let regs = if before == 0 { [0; REGS] } else { states[before - 1] };
             differing += (regs != mine[n]) as usize;
             if differing >= stop {
@@ -312,10 +318,15 @@ fn uneven(ours: &Calls, heard: &Heard, mine: &[Regs]) -> Option<(Vec<Regs>, usiz
         }
         Some(out)
     };
-    let mut best: Option<(Vec<Regs>, usize, u64)> = None;
+    // The reference's first call comes as soon as an init routine
+    // longer than a period ends, and its second when the timer next
+    // runs out, which is sooner than our first span: so the first
+    // call is looked for a span before the second as well.
+    let first = ours.spans.first().copied().unwrap_or(0) as i64;
+    let mut best: Option<(Vec<Regs>, usize, i64)> = None;
     for &change in times.iter().take_while(|&&t| t <= INIT_SECONDS * ours.clock) {
-        for before in [64, 256, 1024, 4096] {
-            let began = change.saturating_sub(before);
+        for before in [64, 256, 512, 1024, 1536, 2048, 3072, 4096, 6144, 8192, -64, -256, -512, -1024, -1536, -2048, -3072, -4096, -6144, -8192] {
+            let began = if before > 0 { (change as i64 - before).max(0) } else { change as i64 + before - first };
             let stop = best.as_ref().map_or(usize::MAX, |b| b.1);
             if let Some(theirs) = theirs_from(began, stop) {
                 let differing = theirs.iter().zip(mine).filter(|(a, b)| a != b).count();
@@ -339,13 +350,18 @@ fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
         return Verdict::not("spread".into());
     };
     let held = theirs.len();
+    // The first call alone is not held against a tune: the reference's
+    // comes as soon as an init routine longer than a period ends, and
+    // its second before a period is out, so what the first left is
+    // not there at a period's end.
+    let differing = if differing == 1 && mine[0] != theirs[0] { 0 } else { differing };
     let mut verdict = Verdict { how: "same".into(), held, first: 0, differing, registers: [0; REGS], shown: Vec::new() };
     if differing != 0 && show != 0 {
         verdict.shown.push(format!("  the reference's first call {began}; ours over the reference's, the calls from 0"));
     }
     let mut seen = 0;
     for (n, (a, b)) in mine[..held].iter().zip(&theirs).enumerate() {
-        if a == b {
+        if a == b || differing == 0 {
             continue;
         }
         if seen == 0 {
@@ -388,7 +404,7 @@ fn in_order(mine: &[Regs], theirs: &[Regs]) -> bool {
     alike * 10 >= mine.len().min(theirs.len()) * 9
 }
 
-fn check(program: &Path, path: &Path, song: usize, seconds: f64, show: usize) -> Verdict {
+fn check(program: &Path, path: &Path, song: usize, seconds: f64, show: usize, exact: bool) -> Verdict {
     let file = match std::fs::read(path) {
         Ok(file) => file,
         Err(e) => return Verdict::not(format!("ours: not read: {e}")),
@@ -402,7 +418,11 @@ fn check(program: &Path, path: &Path, song: usize, seconds: f64, show: usize) ->
         return Verdict::not(format!("ours: call {}: {e}", ours.calls.len()));
     }
     // The reference runs its init routine in the same time.
-    let heard = match hear(program, path, ours.song, seconds + INIT_SECONDS as f64) {
+    // It is looked at often enough to tell a call from the next: 64
+    // times in the shortest wait between two, and not more often
+    // than a slow tune needs.
+    let step = (ours.spans.iter().copied().min().unwrap_or(ours.cycles) / 64).clamp(16, 200);
+    let heard = match hear(program, path, ours.song, seconds + INIT_SECONDS as f64, step, exact) {
         Ok(heard) => heard,
         Err(e) => return Verdict::not(format!("reference: {e}")),
     };
@@ -430,6 +450,7 @@ fn plain(message: &str) -> String {
 fn run() -> Result<bool, String> {
     let mut args = std::env::args().skip(1);
     let (mut seconds, mut show, mut jobs) = (60.0, 0, std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let mut exact = false;
     let mut paths: Vec<PathBuf> = Vec::new();
     while let Some(arg) = args.next() {
         let mut value = |what: &str| args.next().ok_or(format!("{what} needs a value"));
@@ -437,6 +458,7 @@ fn run() -> Result<bool, String> {
             "--seconds" => seconds = value("--seconds")?.parse().map_err(|_| "--seconds: not a number")?,
             "--show" => show = value("--show")?.parse().map_err(|_| "--show: not a number")?,
             "--jobs" => jobs = value("--jobs")?.parse().map_err(|_| "--jobs: not a number")?,
+            "--exact" => exact = true,
             "--list" => {
                 let list = value("--list")?;
                 let text = std::fs::read_to_string(&list).map_err(|e| format!("{list}: {e}"))?;
@@ -463,7 +485,7 @@ fn run() -> Result<bool, String> {
                 loop {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some((path, song)) = files.get(n) else { break };
-                    let verdict = check(&program, path, *song, seconds, show);
+                    let verdict = check(&program, path, *song, seconds, show, exact);
                     done.lock().unwrap().push((n, verdict));
                 }
             });

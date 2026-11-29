@@ -403,7 +403,7 @@ pub fn scan(file: &[u8], song: usize, seconds: f64) -> Scan {
         (core::mem::take(&mut probe.events), core::mem::take(&mut probe.chip))
     };
 
-    let began = cpu.call(if head.init != 0 { head.init } else { head.load } as u16, (song - 1) as u8);
+    let began = cpu.init(&head, song);
     let (events, _) = taken(&mut cpu);
     counter.events(events, &INIT_EVENTS);
     counter.frame();
