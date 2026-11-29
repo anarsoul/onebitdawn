@@ -210,6 +210,64 @@ What the measure cannot say, and what it showed (2026-11-28):
   once, where it was named last), a sample's number out of range in
   a pattern (zxtune plays sample 0), a sample of more than 64 lines.
 
+## The SID tunes of a collection, by what they use
+
+The collection is the High Voltage SID Collection, 61 157 files in
+the ignored `local/sid/`; the reference is libsidplayfp, a library
+on the host with no command (a C++ program over it is the way). PSID
+alone is played; an RSID is refused and counted.
+
+A `.sid` is 6502 code, so what a tune uses is found by running it:
+`cargo sid-scan` (`tools/pack/examples/sidscan.rs`, whose header is
+its full account, over `sidc::scan`) runs each file's starting song
+for a minute in the converter's own 6502 with a probe on it and
+writes a line a file into an index. That is ten minutes for the
+whole collection on twelve cores, done once; asking the index is at
+once.
+
+```
+cargo sid-scan -o local/sid.tsv local/sid          # the index; again after a change to the 6502 or the scan
+cargo sid-scan --features                          # the names and what they mean
+cargo sid-scan --index local/sid.tsv               # how the tunes went and every feature, by tunes
+cargo sid-scan --index local/sid.tsv --with 'ring>500,filt:BP*' --without 'digi:*,cia' --top 20
+cargo sid-scan --index local/sid.tsv --status BRK --paths > list.txt
+```
+
+A feature is a short name with the calls of the play routine it was
+met in: the header's (`psid`, `ntsc`, `8580`, `cia`, `sid2`), what
+the chip's registers held after a call (`wave:PT`, `ring`, `sync`,
+`filt:LP+HP`, `res:max`), what a clip of a frame's writes at one
+instant loses (`twice:ctrl`, `gate:pulse`, `digi:vol`), what the
+routine asked of a machine the converter has not got (`read:osc3`,
+`read:raster`, `read:rom`, `write:timer`, `write:sid2`,
+`call:rom`), and the 6502's own (`op:undocumented`, `op:decimal`).
+One met while the tune was set up has `init:` before it. How a file
+went is "ok", why it was not run, or what stopped it, with the
+numbers taken out so that the same end is one line.
+
+Whether a change to the SID player or its chip left the samples
+alone, and what a tune costs the host by runs and one by one:
+
+```
+cargo sid-scan --index local/sid.tsv --with 'ring>500' --top 40 --paths > list.txt
+cargo run -q --release -p onebitdawn-pack --example sidcost --target host-tuple -- --list list.txt > after.tsv
+```
+
+A line a tune (`tools/pack/examples/sidcost.rs`): the nanoseconds a
+sample by runs and one by one, the seconds, a sum of the samples,
+`same` or `DIFFERS` (the tune by runs against the tune by samples),
+the path; `--options rate=16000` for the other rate. It exits with 1
+if a tune differs; the sums of two runs are compared with
+`cut -f4,6` and `diff`. A list for it is some forty tunes of each
+feature the change touches. On a clock the cost is the `clip:`
+line's, as a PT3's.
+
+What the index cannot say: anything past the first minute or of a
+song that is not the file's first (`--seconds`, `--songs`); whether
+a voice with a gate and a waveform is heard (its envelope is not
+run); and a feature is counted in calls, not in how much it matters
+to the ear.
+
 What a PT3 tune costs, and whether a change to the player or the chip
 left the samples alone:
 

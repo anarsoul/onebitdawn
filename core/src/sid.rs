@@ -76,6 +76,9 @@ pub const RATE: u32 = 2 * PCM_HZ;
 /// two 24, for half the processor's time (26 % of it at four on the
 /// bench, 2026-11-13, where a module of four channels takes 12 %).
 const OVERSAMPLE: u32 = 4;
+/// Samples made at a go (`Tune::block`), and the most steps they are.
+const BLOCK: usize = 16;
+const STEPS: usize = BLOCK * OVERSAMPLE as usize;
 /// Steps of the chip a second at that.
 #[cfg(test)]
 const MIX_HZ: u32 = RATE * OVERSAMPLE;
@@ -216,11 +219,146 @@ impl Voice {
         self.acc = before.wrapping_add(self.step);
         // The noise register shifts when the chip's bit 19 rises.
         let rises = |acc: u32| ((acc >> 27) + 1) >> 1;
-        for _ in 0..rises(self.acc).wrapping_sub(rises(before)) & 0xF {
+        self.shift(rises(self.acc).wrapping_sub(rises(before)) & 0xF);
+        before & MSB == 0 && self.acc & MSB != 0
+    }
+
+    /// The noise register shifted so many times.
+    fn shift(&mut self, times: u32) {
+        for _ in 0..times {
             let bit = (self.noise >> 22 ^ self.noise >> 17) & 1;
             self.noise = (self.noise << 1 | bit) & 0x7F_FFFF;
         }
-        before & MSB == 0 && self.acc & MSB != 0
+    }
+
+    /// The voice over a run of steps with its registers as they are,
+    /// `over` of them a sample: what `Chip::clock` does with it a
+    /// step, a voice at a time. Its output is added to `sum`, a step
+    /// each, if it is heard at all. `accs` and `rose` are the voice
+    /// before it's, if this one `needs` them (to be synchronised to
+    /// it, or ring modulated by it): that one's accumulator after
+    /// each step and whether its top bit rose in it; this one's are
+    /// left there if it `lends` them to the next.
+    #[allow(clippy::too_many_arguments)]
+    fn render(&mut self, accs: &mut [u32], rose: &mut [bool], mut sum: Option<&mut [i32]>, over: usize, cycles: u32, needs: bool, lends: bool) {
+        let c = self.control;
+        let steps = accs.len();
+        // An envelope that stands is moved on in one go, and what
+        // the run hears of it is one level.
+        let stands = self.stands();
+        if stands {
+            self.rest(cycles * (steps / over) as u32);
+        }
+        // Nothing but the accumulator's own adding moves it.
+        let plain = c & TEST == 0 && !needs;
+        // Nothing to hear for the whole run: the envelope is held at
+        // nought, or the voice goes nowhere.
+        let silent = sum.is_none() || (stands && self.env == 0);
+        if plain && (silent && !lends || sum.is_some() && matches!(c & 0xF0, PULSE | SAWTOOTH | TRIANGLE)) {
+            let from = self.acc;
+            if silent && !lends {
+                if !stands {
+                    for _ in 0..steps / over {
+                        self.envelope(cycles);
+                    }
+                }
+                self.acc = from.wrapping_add(self.step.wrapping_mul(steps as u32));
+            } else {
+                // One waveform alone: its loop.
+                let pw = self.pw as u32;
+                let sum = sum.as_deref_mut().unwrap_or(&mut []);
+                match c & 0xF0 {
+                    PULSE => self.wave(accs, rose, sum, over, cycles, stands, lends, |acc, low, high| if acc >> 20 < pw { low } else { high }),
+                    SAWTOOTH => self.wave(accs, rose, sum, over, cycles, stands, lends, |acc, _, _| (acc >> 20) as i32),
+                    _ => self.wave(accs, rose, sum, over, cycles, stands, lends, |acc, _, _| ((if acc & MSB != 0 { !(acc >> 19) } else { acc >> 19 }) & 0xFFF) as i32),
+                }
+            }
+            // The noise's shifts of all the steps at once: the rises
+            // of bit 27 between the two ends, with no wrap to hide one.
+            let rises = |acc: u64| ((acc >> 27) + 1) >> 1;
+            let to = from as u64 + self.step as u64 * steps as u64;
+            self.shift((rises(to) - rises(from as u64)) as u32);
+            // And what the converter holds, the last step's.
+            self.waveform(0);
+            return;
+        }
+        for first in (0..steps).step_by(over) {
+            if !stands {
+                self.envelope(cycles);
+            }
+            let env = self.env as i32;
+            for k in first..first + over {
+                let up = self.advance();
+                let source = accs[k];
+                if c & SYNC != 0 && rose[k] {
+                    self.acc = 0;
+                }
+                if lends {
+                    (accs[k], rose[k]) = (self.acc, up);
+                }
+                let out = self.waveform(source) as i32;
+                if let Some(sum) = &mut sum {
+                    sum[k] += ((out - 0x800) * env) >> 4;
+                }
+            }
+        }
+    }
+
+    /// The loop of a voice with one waveform that nothing but its
+    /// own adding moves (`render`). `wave` is the waveform of the
+    /// accumulator: for the pulse, which is one of two levels, the
+    /// level itself of the two it is given, the lower and the upper
+    /// as the envelope has them; for the others the waveform's 12
+    /// bits, which the envelope is still to weigh.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn wave(&mut self, accs: &mut [u32], rose: &mut [bool], sum: &mut [i32], over: usize, cycles: u32, stands: bool, lends: bool, wave: impl Fn(u32, i32, i32) -> i32) {
+        let (step, pulse) = (self.step, self.control & 0xF0 == PULSE);
+        let mut acc = self.acc;
+        for ((sum, accs), rose) in sum.chunks_exact_mut(over).zip(accs.chunks_exact_mut(over)).zip(rose.chunks_exact_mut(over)) {
+            if !stands {
+                self.envelope(cycles);
+            }
+            let env = self.env as i32;
+            let (low, high) = ((-0x800 * env) >> 4, (0x7FF * env) >> 4);
+            for ((sum, accs), rose) in sum.iter_mut().zip(accs).zip(rose) {
+                let before = acc;
+                acc = acc.wrapping_add(step);
+                if lends {
+                    *accs = acc;
+                    *rose = before & MSB == 0 && acc & MSB != 0;
+                }
+                let out = wave(acc, low, high);
+                *sum += if pulse { out } else { ((out - 0x800) * env) >> 4 };
+            }
+        }
+        self.acc = acc;
+    }
+
+    /// The envelope stands: no call of `envelope` changes its level
+    /// until a register is written. Held at nought, or sustaining.
+    fn stands(&self) -> bool {
+        self.phase != Phase::Attack && (self.hold_zero || (self.phase == Phase::DecaySustain && self.env == (self.sustain_release >> 4) * 0x11))
+    }
+
+    /// An envelope that `stands`, `cycles` clock cycles on in 256ths,
+    /// however many calls of `envelope` they would have been: its
+    /// counters are where those would have left them.
+    fn rest(&mut self, cycles: u32) {
+        let rate = if self.phase == Phase::DecaySustain { self.attack_decay & 0xF } else { self.sustain_release & 0xF };
+        let period = (RATE_PERIOD[rate as usize] as u32) << 8;
+        let past = self.rate_counter >= period;
+        self.rate_counter += cycles;
+        if past {
+            if self.rate_counter < RATE_WRAP {
+                return;
+            }
+            self.rate_counter -= RATE_WRAP;
+        }
+        let ticks = self.rate_counter / period;
+        self.rate_counter -= ticks * period;
+        // A tick moves the decay's divider and nothing else.
+        self.exp_counter = ((self.exp_counter as u32 + ticks) % self.exp_period as u32) as u8;
     }
 
     /// The waveform's 12 bits; `source` is the accumulator of the voice
@@ -442,6 +580,13 @@ impl Chip {
                 direct += out;
             }
         }
+        self.output(filtered, direct)
+    }
+
+    /// A step's output of what the voices give the filter and what
+    /// goes past it.
+    #[inline(always)]
+    fn output(&mut self, filtered: i32, direct: i32) -> i32 {
         // The filter, which turns its input over as the chip's does.
         let damping = DAMPING[(self.res_filt >> 4) as usize] as i64;
         let high = ((self.band as i64 * damping) >> 10) as i32 - self.low - filtered;
@@ -459,6 +604,95 @@ impl Chip {
         }
         // Held to where the multiplication fits; the limiter is next.
         (out.clamp(-(1 << 19), 1 << 19) * self.volume) >> 12
+    }
+
+    /// A sample's steps summed as their mean, with no division by a
+    /// number the processor has to be told.
+    fn mean(&self, sum: i32) -> i32 {
+        if self.oversample == 2 { sum / 2 } else { sum / OVERSAMPLE as i32 }
+    }
+
+    /// A sample whose steps are all in one frame.
+    fn sample(&mut self) -> i32 {
+        let mut sum = 0;
+        for _ in 0..self.oversample {
+            sum += self.clock();
+        }
+        self.mean(sum)
+    }
+
+    /// A run of samples with the registers as they are, `BLOCK` at
+    /// most: what `sample` gives, a voice at a time over all the
+    /// steps and then the filter over them, so that what the
+    /// registers say is asked once a run and not once a step. Voice
+    /// 1 is synchronised to and ring modulated by voice 3, 2 by 1, 3
+    /// by 2: the first to be run is one that wants nothing of the
+    /// voice before it, and each leaves its accumulator's steps for
+    /// the next if that one does. With all three wanting, a step at
+    /// a time as ever.
+    fn render(&mut self, out: &mut [i32]) {
+        let needs = |v: &Voice| v.control & SYNC != 0 || v.control & (RING | TRIANGLE) == RING | TRIANGLE;
+        let Some(first) = self.voice.iter().position(|v| !needs(v)) else {
+            for out in out {
+                *out = self.sample();
+            }
+            return;
+        };
+        debug_assert!(self.envelope_in == 0 && out.len() <= BLOCK);
+        let over = self.oversample as usize;
+        let steps = out.len() * over;
+        // What goes past the filter and what goes through it.
+        let mut sums = [[0i32; STEPS]; 2];
+        let (mut accs, mut rose) = ([0u32; STEPS], [false; STEPS]);
+        for k in 0..3 {
+            let i = (first + k) % 3;
+            let lends = k < 2 && needs(&self.voice[(i + 1) % 3]);
+            let sum = if self.res_filt & 1 << i != 0 {
+                Some(&mut sums[1][..steps])
+            } else if i != 2 || self.mode_vol & 0x80 == 0 {
+                Some(&mut sums[0][..steps])
+            } else {
+                None
+            };
+            let (cycles, wants) = (self.cycles, needs(&self.voice[i]));
+            self.voice[i].render(&mut accs[..steps], &mut rose[..steps], sum, over, cycles, wants, lends);
+        }
+        let [direct, filtered] = &sums;
+        let (direct, filtered) = (direct[..steps].chunks_exact(over), filtered[..steps].chunks_exact(over));
+        let volume = self.volume;
+        // The filter with nothing through it and nothing in it stays so.
+        if self.res_filt & 7 == 0 && self.band == 0 && self.low == 0 {
+            for (out, direct) in out.iter_mut().zip(direct) {
+                let sum = direct.iter().map(|&d| (d.clamp(-(1 << 19), 1 << 19) * volume) >> 12).sum();
+                *out = self.mean(sum);
+            }
+            return;
+        }
+        // `output`, with what a run does not change looked up once.
+        let (damping, w0) = (DAMPING[(self.res_filt >> 4) as usize] as i64, self.w0 as i64);
+        let (lows, bands, highs) = (self.mode_vol & 0x10 != 0, self.mode_vol & 0x20 != 0, self.mode_vol & 0x40 != 0);
+        let (mut band, mut low) = (self.band, self.low);
+        for ((out, direct), filtered) in out.iter_mut().zip(direct).zip(filtered) {
+            let mut sum = 0;
+            for (&direct, &filtered) in direct.iter().zip(filtered) {
+                let high = ((band as i64 * damping) >> 10) as i32 - low - filtered;
+                band = (band - ((w0 * high as i64) >> 16) as i32).clamp(-STATE_MAX, STATE_MAX);
+                low = (low - ((w0 * band as i64) >> 16) as i32).clamp(-STATE_MAX, STATE_MAX);
+                let mut mixed = direct;
+                if lows {
+                    mixed += low;
+                }
+                if bands {
+                    mixed += band;
+                }
+                if highs {
+                    mixed += high;
+                }
+                sum += (mixed.clamp(-(1 << 19), 1 << 19) * volume) >> 12;
+            }
+            *out = self.mean(sum);
+        }
+        (self.band, self.low) = (band, low);
     }
 }
 
@@ -483,6 +717,16 @@ pub struct Tune<'a> {
     refs: Refs,
     chip: Chip,
     shaper: Shaper,
+    /// A sample's steps' worth of the pool, and all but the last
+    /// step's: with more than that in the pool a sample's steps are
+    /// all in the frame in hand.
+    sample: i64,
+    within: i64,
+    /// Samples made a run at a time and not taken yet (`block`):
+    /// those from `taken` to `made`.
+    run: [i16; BLOCK],
+    made: u8,
+    taken: u8,
 }
 
 impl<'a> Tune<'a> {
@@ -509,6 +753,11 @@ impl<'a> Tune<'a> {
             refs: Refs::new(),
             chip: Chip::new(clock, byte(data, 4) & 1 != 0, oversample, rate),
             shaper: Shaper::new(byte(data, 5), byte(data, 6), 1 + fast as u32, core::array::from_fn(|i| word(data, 28 + 2 * i) as i16), byte(data, 7), true, if byte(data, 4) & FLAT != 0 { FLAT_KNEE } else { 0 }),
+            sample: clock as i64 * oversample as i64,
+            within: clock as i64 * (oversample as i64 - 1),
+            run: [0; BLOCK],
+            made: 0,
+            taken: 0,
         }
     }
 
@@ -526,7 +775,50 @@ impl<'a> Tune<'a> {
     /// The next sample, as `xm::Tune::next_sample` gives them; `None`
     /// when the tune has ended.
     pub fn next_sample(&mut self) -> Option<i16> {
+        if self.taken < self.made {
+            self.taken += 1;
+            return Some(self.run[self.taken as usize - 1]);
+        }
         self.next_mix().map(|mix| self.shaper.run(mix))
+    }
+
+    /// The samples to come that are made already, making some if none
+    /// are and there are any to make a run at a time: those whose
+    /// steps are all within the frame the tune is in, which come of
+    /// one loop and are what `next_sample` gives, with none of the
+    /// asking a sample. None at the sample a frame begins in or at
+    /// the tune's end: `next_sample` is then the way on. `taken` says
+    /// how many of them were used.
+    #[inline(never)]
+    pub fn block(&mut self) -> &[i16] {
+        if self.taken == self.made {
+            self.taken = 0;
+            self.made = self.render() as u8;
+        }
+        &self.run[self.taken as usize..self.made as usize]
+    }
+
+    /// That many of `block`'s samples are used.
+    pub fn taken(&mut self, n: usize) {
+        self.taken = (self.taken as usize + n).min(self.made as usize) as u8;
+    }
+
+    /// A run of samples into `run`: how many.
+    fn render(&mut self) -> usize {
+        let mut made = 0;
+        while made < BLOCK && self.pool > self.within {
+            self.pool -= self.sample;
+            made += 1;
+        }
+        if made == 0 {
+            return 0;
+        }
+        let mut mix = [0i32; BLOCK];
+        self.chip.render(&mut mix[..made]);
+        for (out, &mix) in self.run.iter_mut().zip(&mix[..made]) {
+            *out = self.shaper.run(mix);
+        }
+        made
     }
 
     /// The chip's output for one sample, before the shaping.
@@ -543,7 +835,7 @@ impl<'a> Tune<'a> {
             self.pool -= self.clock;
             sum += self.chip.clock();
         }
-        Some(sum / self.chip.oversample as i32)
+        Some(self.chip.mean(sum))
     }
 
     /// A frame begins: its writes, if the record has any for it.
@@ -656,6 +948,12 @@ impl Tune<'_> {
     /// are where they would be, the rest near enough for the caller
     /// to play a moment into nothing.
     pub fn skip(&mut self, samples: u32) -> u32 {
+        // Those made already (`block`) are the first of them.
+        let ready = ((self.made - self.taken) as u32).min(samples);
+        self.taken += ready as u8;
+        if ready != 0 {
+            return ready + self.skip(samples - ready);
+        }
         let all = samples as u64 * self.chip.oversample as u64;
         let mut left = all;
         'frames: while left > 0 {
@@ -1106,6 +1404,67 @@ mod tests {
         let mut t = Tune::new(data);
         t.set_looping(true);
         (0..n).map_while(|_| t.next_sample()).collect()
+    }
+
+    /// The tune's samples taken a run at a time where there is one,
+    /// `some` of each run at most, and one by one where not; and how
+    /// many came of runs.
+    fn by_runs(data: &[u8], most: usize, some: usize) -> (Vec<i16>, usize) {
+        let mut t = Tune::new(data);
+        t.set_looping(true);
+        let (mut out, mut runs) = (Vec::new(), 0);
+        while out.len() < most {
+            let block = t.block();
+            let n = block.len().min(some).min(most - out.len());
+            if n != 0 {
+                out.extend(&block[..n]);
+                t.taken(n);
+                runs += n;
+                // And now and then one by itself from the middle of a run.
+                if out.len() % 7 != 0 {
+                    continue;
+                }
+            }
+            match t.next_sample() {
+                Some(sample) => out.push(sample),
+                None => break,
+            }
+        }
+        (out, runs)
+    }
+
+    #[test]
+    fn a_tune_by_runs_is_the_tune_by_samples() {
+        // Three voices that do something of everything, through the
+        // filter and past it, with frames of 882.3 steps so that a
+        // frame begins anywhere in a sample; at each rate and each
+        // number of steps.
+        let a: &[(u8, u8)] = &[(0, 0x50), (1, 0x10), (5, 0x29), (6, 0xA4), (2, 0), (3, 8), (4, 0x41), (7, 0x33), (8, 0x21), (12, 0x08), (13, 0xF2), (11, 0x15), (15, 0x40), (19, 0x11), (20, 0xF0), (18, 0x81), (22, 0x40), (23, 0xF1), (24, 0x1F)];
+        let b: &[(u8, u8)] = &[(1, 0x20), (4, 0x40), (11, 0x23), (22, 0x80), (24, 0x5F)];
+        // And voice 3 let go and cut off from the output, its
+        // envelope falling where nobody hears it.
+        let c: &[(u8, u8)] = &[(1, 0x18), (4, 0x21), (11, 0x14), (18, 0x80), (23, 0x03), (24, 0x9F)];
+        for (steps, fast) in [(0, 0), (2, 0), (2, 1), (4, 1)] {
+            let mut tune = clip(&[(a, 3), (b, 2), (c, 1), (b, 4), (a, 2)], 1);
+            (tune[38], tune[39]) = (steps, fast);
+            let want = samples(&tune, 40_000);
+            assert!(want.iter().any(|s| s.unsigned_abs() > 1000));
+            for some in [BLOCK, 5, 1] {
+                let (got, runs) = by_runs(&tune, want.len(), some);
+                assert!(got == want, "{steps} steps, fast {fast}, {some} a run");
+                // All but a sample a frame, and the ones asked for alone.
+                assert!(runs > want.len() * 4 / 5, "{runs} of {}", want.len());
+            }
+        }
+    }
+
+    /// The same of every tune built in (`ALARM_CLIP`).
+    #[test]
+    fn a_built_in_tune_by_runs_is_the_tune_by_samples() {
+        for data in crate::melody::CLIP_DATA.iter().filter(|d| is_tune(d)) {
+            let want = samples(data, 400_000);
+            assert!(by_runs(data, want.len(), BLOCK).0 == want);
+        }
     }
 
     #[test]

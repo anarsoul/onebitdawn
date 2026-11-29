@@ -304,6 +304,7 @@ impl<'a> Player<'a> {
                 let block = match &mut self.body {
                     Body::Tune(tune) => tune.block(),
                     Body::Ay(tune) => ay_block(tune),
+                    Body::Sid(tune) => sid_block(tune),
                     _ => &[],
                 };
                 let n = block.len().min(pairs.len() - at);
@@ -315,6 +316,7 @@ impl<'a> Player<'a> {
                     match &mut self.body {
                         Body::Tune(tune) => tune.taken(n),
                         Body::Ay(tune) => tune.taken(n),
+                        Body::Sid(tune) => tune.taken(n),
                         _ => {}
                     }
                     self.next += n;
@@ -495,6 +497,12 @@ fn sid_sample(tune: &mut sid::Tune<'_>) -> Option<i16> {
 #[inline(never)]
 fn ay_sample(tune: &mut pt3::Tune<'_>) -> Option<i16> {
     tune.next_sample()
+}
+
+/// A SID tune's samples by runs, out of RAM for the same reason.
+#[inline(never)]
+fn sid_block<'t>(tune: &'t mut sid::Tune<'_>) -> &'t [i16] {
+    tune.block()
 }
 
 /// A PT3 module's samples by runs, out of RAM for the same reason.

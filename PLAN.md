@@ -632,6 +632,159 @@ goes deeper than the boot, and half of the boot's depth is
 Owed: the rollback of `ota::init` (the third boot not confirmed)
 and the access point with this build, neither run.
 
+## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner built, the rest not
+
+The collection is the High Voltage SID Collection in the ignored
+`local/sid/`: 61 157 files, 57 233 of them PSID. The reference is
+libsidplayfp (3.1.2, the library; no command on the host). PSID
+alone: an RSID needs the whole C64 (interrupts, the KERNAL, the CIAs
+and the VIC as they run) and is refused as today; playing one is not
+planned.
+
+A `.sid` has no effects to read as a module has: it is 6502 code.
+What a tune uses is found by running it, and running 57 000 tunes is
+minutes, so it is done once into an index and the index is asked.
+
+**1. The scanner, `cargo sid-scan`** (`tools/pack/examples/sidscan.rs`
+over `sidc::scan`, which runs a tune in the converter's own 6502 with
+a probe on it, so what is found is what the converter would meet).
+
+- `cargo sid-scan -o local/sid.tsv local/sid` makes the index, on
+  every core: a line a file (its starting song; `--songs` every
+  song), `--seconds` of it (60) with no search for the loop. The
+  line: the path, the song, the header (PSID or RSID and version, the
+  machine, the chip, what calls it, the chips it wants), how it went
+  (an error in words, with its numbers taken out), and the features
+  with the frames each was met in.
+- `cargo sid-scan --index local/sid.tsv` lists the features by files;
+  `--with a,b --without c` the files, the smallest first, `--paths`
+  the paths alone for the next tool's `--list`.
+- The features, each a short name:
+  - the header's: `rsid`, `play0`, `cia`, `ntsc`, `8580`, `sid2`,
+    `sid3`, `basic`;
+  - the chip's, by the registers at a frame's end: each waveform and
+    each combination (`wave:T` … `wave:PTS`, `wave:N+` noise with
+    another, `wave:0` a gate with none), `ring`, `sync`, `test`, the
+    filter's modes as set with a voice routed (`filt:LP`, `filt:BP`,
+    `filt:HP`, the combinations, `filt:none` a voice routed with no
+    mode), `filt:ext`, `off3`, the resonance at its top;
+  - what a record of a frame's writes at one instant loses: a
+    register written twice in a call with other values (`twice:ctrl`,
+    `twice:freq`, …), a gate opened and closed within a call, the
+    volume or a control written many times a call (`digi:vol`,
+    `digi:ctrl`), the envelope's registers written with the gate
+    open;
+  - what the 6502's machine has not got: reads of `OSC3` and `ENV3`,
+    of the raster, the CIAs, the paddles and the rest of the I/O,
+    reads and calls into the ROMs' addresses, writes to the bank
+    register, the interrupt vectors, the CIA's timer after `init`
+    (a tempo that changes), a SID's address past the first 32
+    (a second chip, today folded onto the first);
+  - the 6502's: undocumented instructions, decimal mode;
+  - the speed: calls a second, `multispeed` for more than one a
+    screen.
+
+**2. The registers against libsidplayfp** (after the scanner, its
+design then): a small C++ program over the library in the repository
+writes a tune's registers frame by frame, a `cargo sid-check` holds
+the converter's to them over a list the scanner made, as
+`cargo pt3-check` does with zxtune. It says where the 6502 and its
+machine are wrong.
+
+**3. The chip against reSIDfp** by the same writes given to both, a
+feature at a time, on tunes the scanner names for it: the combined
+waveforms (an AND today), the 6581's filter, the envelope's corners,
+noise with another waveform, the test bit's noise reset. Each fix a
+test in `core/src/sid.rs`, and the chip's cost on the clock (26 % of
+the processor at 4 steps) kept.
+
+What is fixed, and in what order, is decided by the index: the
+features by files, and the refusals by files.
+
+**The scanner is built** (2026-11-28) and the index made,
+`local/sid.tsv`: 3 min 41 s for the 61 157 on twelve cores. Of the
+57 233 PSID, 57 076 ran their minute; 111 have no play address, 32
+stop in `init` and 3 in `play` on an instruction the 6502 has not
+got, 7 do not return, 4 run into a ROM. What the tunes use, by
+tunes:
+
+| | tunes |
+| --- | --- |
+| pulse, noise, triangle, sawtooth | 54 585, 48 760, 39 474, 27 572 |
+| a combined waveform (`PT` 10 585, `PS` 3305, `ST` 2270, `PST` 1118) | an AND today |
+| noise with another waveform | 1174 |
+| ring modulation, sync | 12 574, 12 477 |
+| the filter: low-pass 33 743, with band-pass 10 745, high-pass 4159, the rest under 3700 each | |
+| a control register changed twice in a call, a gate turned twice | 18 462, 14 542 |
+| called by the CIA's timer; more often than a screen; the timer written after `init` | 7429, 2917, 2400 |
+| the bank register written in `play` | 3042 |
+| the VIC read (an interrupt's acknowledgement, mostly) | 2402 |
+| the external input through the filter | 1783 |
+| a ROM's address read, called | 552, 190 |
+| undocumented instructions | 752 |
+| the chip's addresses past the first 32 written; a second chip in the header | 482, 364 |
+| `OSC3` read, `ENV3` read | 264, 238 |
+| a register written more than four times a call (samples): the frequency 331, a control 133, the volume 68 | |
+
+Owed: steps 2 and 3. Known from the scan and not fixed: the
+converter folds a second chip's writes onto the first (482 tunes
+write there in `play`).
+
+## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard
+
+A SID tune's sample was asked for by itself, as a PT3's had been,
+and took 26 to 31 % of the processor (49 % at 31 250 samples a
+second with four steps). `sid::Tune::block` and `taken`, as
+`pt3::Tune`'s, with the ring's fill taking them, was the same cure
+and nearly no gain (a point or two): unlike the AY, the chip moves
+three accumulators and a filter every step, and a step was some 300
+instructions, each asking the registers what to do.
+
+Built: a run is the samples whose steps are all within the frame in
+hand, sixteen at most (`BLOCK`), and the registers stand for it, so
+what they say is asked once a run.
+
+- **A voice at a time** over the run's steps (`Voice::render`), then
+  the filter over them (`Chip::render`). A voice with one waveform
+  that nothing but its own adding moves has a loop of its own (pulse,
+  sawtooth, triangle); one that is not heard (its envelope held at
+  nought, or voice 3 cut off) is moved on in one go; the noise's
+  shifts of such voices are counted between the run's two ends. The
+  rest (sync, ring modulation, the test bit, noise, a combined
+  waveform) go a step at a time as before, a voice leaving its
+  accumulator's steps for the one synchronised to or modulated by it.
+  With all three wanting the voice before, the run is `clock`'s.
+- **An envelope that stands** (held at nought, or sustaining) is
+  moved on once a run (`Voice::rest`), not once a sample.
+- **The filter** on what a run does not change, and passed by with
+  nothing through it and nothing in it.
+
+| 30 s on `another-bench` | before | `block` alone | built |
+| --- | --- | --- | --- |
+| "Donkey Kong" (8580), 16 kHz, 4 steps | 26.4 % | 25.7 | 13.1 |
+| the same, 31 250, 2 steps (the default) | 30.6 | 28.5 | 17.9 |
+| the same, 31 250, 4 steps | 48.9 | 47.4 | 24.6 |
+| "Turn'n'burn" (6581; ring, sync, noise, the filter), 16 kHz, 4 steps | 25.4 | 24.6 | 14.7 |
+| the same, 31 250, 2 steps | 29.5 | 27.4 | 19.5 |
+
+No underrun or stray position; the longest chunk 6.8 ms of its 16.
+A step is now some 170 cycles of the processor (480 before), a
+third of it the filter; what a sample costs besides its steps, some
+570 cycles, is mostly the shaper and the ring's fill, every
+player's.
+
+The samples are what they were, every one: a tune by runs against
+the tune by samples in `core`'s tests, and over 470 tunes of the
+collection picked by feature from the index, at both rates
+(`tools/pack/examples/sidcost.rs`). The second found a voice 3 cut
+off from the output whose envelope stood still in a run, which the
+test now has. 2986 bytes of `.text`, 8 of `.rwtext` (the fill's
+choice of body), 8 off the stack; `Tune::block`'s frame is 1120
+bytes.
+
+Owed: a SID tune heard from this build on a clock, there being no
+speaker on the bench board.
+
 ## Checks still owed
 
 A line is struck or deleted when its check is made or no longer

@@ -101,7 +101,7 @@ touches them:
 | a clip converter, a pack, the sound path's build variables | `agents/clips.md` |
 | the buzzer pin, a DMA ring, the sensors, the current, Wi-Fi power, the flash | `agents/hardware.md` |
 | a buffer, a page's size, the record, a partition, a new static | `agents/sizes.md` |
-| an effect of the module player, a tracker converter, how a tune ends, the PT3 player | `agents/collection.md` |
+| an effect of the module player, a tracker converter, how a tune ends, the PT3 player, the SID player or its 6502 | `agents/collection.md` |
 
 Keep them current in the same change as the code. A date, a
 measurement or the story of how something came to be goes in the
@@ -122,6 +122,7 @@ cargo pack -o packs/mine.bin tune.xm ring.wav   # a clip pack of your files; --h
 cargo pack-wasm                          # the pack maker for its page, docs/pack/ (agents/clips.md)
 cargo collection ~/Music/modules         # the pack maker and the module player over modules kept elsewhere (agents/collection.md)
 cargo pt3-check pt3                      # the PT3 player's registers against zxtune123's, over a folder of modules (agents/collection.md)
+cargo sid-scan --index local/sid.tsv     # what the .sid tunes of a collection use, and which use a thing; -o makes the index (agents/collection.md)
 node scripts/tz-check.mjs                # src/tz.js against zones with known rules
 WIFI_SSID='…' WIFI_PASSWORD='…' TZ_RULE='<-07>7' API_TOKEN='…' cargo run --release   # flash over USB, open the monitor
 API_TOKEN='…' scripts/ota.sh <ip>        # update over the LAN; with no arguments just the image file
@@ -509,6 +510,13 @@ release from that one on, with the newer one's data in flash:
   of 64 bits is a call into a routine, a multiply several
   instructions; a factor worked out once, or as a `const`, with a
   division of 32 bits where it runs is the usual way out.
+- A player makes its samples by runs, never one at a call: a
+  `block` and `taken` as `xm::Tune`'s, `pt3::Tune`'s and
+  `sid::Tune`'s, which the ring's fill takes (`clip::Player::fill`),
+  with `next_sample` for the samples a run cannot hold. Asking for a
+  sample by itself is some hundreds of instructions before the
+  player has done anything. A new player is built so from the start,
+  and held to its samples one by one in its tests.
 - Keep hardware out of `core/`: it has no esp dependency and must
   build for the host. New pure logic goes there with its tests; a
   module that needs a peripheral and has a pure half is split the way

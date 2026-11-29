@@ -28,6 +28,11 @@ collection = "run -q --release -p onebitdawn-pack --example collection --target 
 # modules (`tools/pack/examples/pt3check.rs`, `agents/collection.md`).
 pt3-check = "run -q --release -p onebitdawn-pack --example pt3check --features dump --target host-tuple --"
 
+# What the .sid tunes of a collection use, and which use a thing: an
+# index made once and asked (`tools/pack/examples/sidscan.rs`,
+# `agents/collection.md`).
+sid-scan = "run -q --release -p onebitdawn-pack --example sidscan --target host-tuple --"
+
 [build]
 rustflags = [
   # Required to obtain backtraces (e.g. when using the "esp-backtrace" crate.)

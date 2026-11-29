@@ -113,6 +113,9 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Changed
 
+- A Commodore 64 tune takes half of the processor's time it took,
+  or a little over: 13 % for 26 at 16 000 samples a second, 18 for
+  31 at 31 250. The sound is the same, sample for sample.
 - A ZX Spectrum tune takes a third of the processor's time it took
   (on `next`, for the release after v0.5): 9 % where it was 25 to
   29 % for a speaker's clip on the bench, and 12 to 15 % for a tune

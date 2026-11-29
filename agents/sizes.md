@@ -122,6 +122,7 @@ What the statics leave of DRAM is the main stack. Check `.stack` in
 | 2026-11-27 | 87.5 KB | on `next`: the auto-vibrato's waveforms and rules; 198 bytes of flash, nothing of the stack or `.rwtext` |
 | 2026-11-28 | 87.5 KB | on `next`: a PT3 tune for two chips, 702 bytes of flash, nothing of the stack or `.rwtext` |
 | 2026-11-28 | 87.5 KB | on `next`: a PT3 tune's samples by runs, 76 bytes of `.rwtext` for the fill's choice of body (89 640 → 89 568); 2190 bytes of flash |
+| 2026-11-28 | 87.5 KB | a SID tune's samples by runs, 8 bytes of `.rwtext` (89 512 → 89 504); 2986 bytes of flash; `sid::Tune::block`'s frame is 1120 bytes, the run's steps |
 
 How much of it is used, measured 2026-11-23 on the bare bench board
 with the `stack-watch` feature (`src/stack.rs`: the stack painted,

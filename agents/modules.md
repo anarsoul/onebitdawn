@@ -513,7 +513,21 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   clip that says so. Then `shape::Shaper`, with the limiter's knee at
   three voices' top for a clip whose flags say `FLAT` (a plain gain,
   for a speaker).
+- `Tune::block` and `taken` give the samples by runs, as
+  `pt3::Tune`'s, for the ring's fill: those whose steps are all in
+  the frame in hand, `BLOCK` at most, made a voice at a time
+  (`Voice::render`: a loop for a pulse, a sawtooth or a triangle
+  alone, a voice not heard moved on in one go, the rest a step at a
+  time with the accumulator's steps left for the voice that wants
+  them) and then the filter over the steps (`Chip::render`). An
+  envelope that stands is moved on once a run (`Voice::rest`). The
+  sample a frame begins in, and a run with all three voices
+  synchronised or modulated, are `clock`'s.
 - No 6502 on the chip, no samples through the volume register.
+- The pack maker's `sidc::scan` runs a tune in the converter's 6502
+  with a probe on it and names what it used, for `cargo sid-scan`'s
+  index of a collection (`agents/collection.md`); the converter runs
+  with no probe.
 
 **`core/src/ay.rs`**: the AY-3-8910 (and YM2149), pure.
 
@@ -843,7 +857,8 @@ Covered:
   openmpt123 renders the test's rows.
 - The SID: pitch, each waveform's shape, ring modulation, sync, the
   envelope's times and its late note, the filter's modes and its
-  stability at every setting, the frames' timing and the loop; a
+  stability at every setting, the frames' timing and the loop, a
+  tune by runs against the tune by samples; a
   packed record by hand against the same tune plain, sample for sample
   and round the loop, and the bad records. A tune was compared with
   libsidplayfp's render once, by hand (HISTORY.md).

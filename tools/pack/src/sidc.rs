@@ -31,6 +31,8 @@ use crate::packrefs::{Tokens, leb128, pack};
 use crate::shape::section;
 use crate::{Options, Output};
 
+pub mod scan;
+
 const MIN: usize = MIN_REF as usize;
 const HEADER: usize = 40;
 const REGS: usize = REGISTERS as usize;
@@ -250,6 +252,8 @@ struct Cpu {
     notes: BTreeMap<String, usize>,
     raster: u8,
     ops: [Option<(Op, Mode)>; 256],
+    /// What a scan watches the routine with; the converter has none.
+    probe: Option<Box<scan::Probe>>,
 }
 
 impl Cpu {
@@ -273,12 +277,16 @@ impl Cpu {
             notes: BTreeMap::new(),
             raster: 0,
             ops: table(),
+            probe: None,
         }
     }
 
     // Memory.
 
     fn read(&mut self, addr: u16) -> u8 {
+        if let Some(probe) = &mut self.probe {
+            probe.read(addr);
+        }
         if (0xD400..0xD800).contains(&addr) {
             let register = addr & 0x1F;
             if register == 0x1B || register == 0x1C {
@@ -296,6 +304,9 @@ impl Cpu {
     }
 
     fn write(&mut self, addr: u16, value: u8) {
+        if let Some(probe) = &mut self.probe {
+            probe.write(addr, value, self.mem[addr as usize]);
+        }
         self.mem[addr as usize] = value;
         if (0xD400..0xD800).contains(&addr) {
             let register = (addr & 0x1F) as usize;
@@ -697,6 +708,9 @@ impl Cpu {
             let Some((what, mode)) = self.ops[code as usize] else {
                 return Err(format!("instruction ${code:02X} at ${:04X}, which this 6502 does not have", self.pc.wrapping_sub(1)));
             };
+            if let Some(probe) = &mut self.probe {
+                probe.instruction(self.pc.wrapping_sub(1), code, what, self.d);
+            }
             self.run(what, mode)?;
         }
         Err(format!("the routine at ${addr:04X} does not return"))
@@ -908,9 +922,74 @@ fn clip(mut header: Vec<u8>, record: Vec<u8>, mut loop_at: usize, plain: bool) -
     Ok(out)
 }
 
+/// A file's header, a PSID's or an RSID's.
+pub struct Head<'a> {
+    pub rsid: bool,
+    pub version: usize,
+    /// Where the data goes, the file's own two bytes read if the
+    /// header leaves it to them.
+    pub load: usize,
+    pub init: usize,
+    pub play: usize,
+    pub songs: usize,
+    pub start: usize,
+    pub speed: u32,
+    pub flags: usize,
+    pub name: String,
+    pub author: String,
+    pub released: String,
+    pub data: &'a [u8],
+}
+
+impl<'a> Head<'a> {
+    pub fn parse(file: &'a [u8]) -> Result<Self, String> {
+        let d = Data(file);
+        let rsid = file.starts_with(b"RSID");
+        if !rsid && !file.starts_with(b"PSID") {
+            return Err("not a PSID file".into());
+        }
+        let be = |at: usize| d.u16be(at).map(|v| v as usize);
+        let (version, offset, mut load, init, play, songs, start) = (be(4)?, be(6)?, be(8)?, be(10)?, be(12)?, be(14)?, be(16)?);
+        let speed = (be(18)? as u32) << 16 | be(20)? as u32;
+        let field = |at: usize| text(d.slice(at, at + 32)).trim().to_string();
+        let (name, author, released) = (field(0x16), field(0x36), field(0x56));
+        let flags = if version >= 2 { be(0x76)? } else { 0 };
+        let mut data = d.slice(offset, file.len());
+        if load == 0 {
+            load = Data(data).u16(0)? as usize;
+            data = &data[2..];
+        }
+        Ok(Head { rsid, version, load, init, play, songs, start, speed, flags, name, author, released, data })
+    }
+
+    /// The song the file starts with, from 1.
+    pub fn first(&self) -> usize {
+        if self.start != 0 { self.start } else { 1 }
+    }
+
+    pub fn ntsc(&self) -> bool {
+        self.flags >> 2 & 3 == 2
+    }
+
+    pub fn is_8580(&self) -> bool {
+        self.flags >> 4 & 3 == 2
+    }
+
+    /// The cycles between two calls of a song (from 1): a screen, or
+    /// CIA 1's timer A as the init routine left it at `timer` (bits
+    /// past the 32nd go by the 32nd).
+    fn cycles(&self, song: usize, ntsc: bool, timer: u16) -> u64 {
+        let (_, screen, cia) = if ntsc { NTSC } else { PAL };
+        if self.speed >> (song - 1).min(31) & 1 != 0 {
+            (if timer != 0 { timer as u64 } else { cia }) + 1
+        } else {
+            screen
+        }
+    }
+}
+
 /// The clip of the tune in `file`, and what there is to say of it.
 pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
-    let d = Data(file);
     if shape.release > 15 {
         return Err("release is 1 to 15".into());
     }
@@ -929,46 +1008,28 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     if file.starts_with(b"RSID") {
         return Err("an RSID, which needs the whole C64 (its interrupts and KERNAL), not just a 6502".into());
     }
-    if !file.starts_with(b"PSID") {
-        return Err("not a PSID file".into());
-    }
-    let be = |at: usize| d.u16be(at).map(|v| v as usize);
-    let (version, offset, mut load, init, play, songs, start) = (be(4)?, be(6)?, be(8)?, be(10)?, be(12)?, be(14)?, be(16)?);
-    let speed = (be(18)? as u32) << 16 | be(20)? as u32;
-    let field = |at: usize| text(d.slice(at, at + 32)).trim().to_string();
-    let (name, author, released) = (field(0x16), field(0x36), field(0x56));
-    let flags = if version >= 2 { be(0x76)? } else { 0 };
-    let mut data = d.slice(offset, file.len());
-    if load == 0 {
-        load = Data(data).u16(0)? as usize;
-        data = &data[2..];
-    }
+    let head = Head::parse(file)?;
+    let Head { load, init, play, songs, data, .. } = head;
+    let (name, author, released) = (&head.name, &head.author, &head.released);
     if play == 0 {
         return Err("no play address; the tune hooks the C64's interrupts itself, which this does not run".into());
     }
     if load + data.len() > 0x10000 {
         return Err("loads past the end of memory".into());
     }
-    let song = if shape.song != 0 { shape.song } else if start != 0 { start } else { 1 };
+    let song = if shape.song != 0 { shape.song } else { head.first() };
     if !(1..=songs).contains(&song) {
         return Err(format!("song {song}: the file has {songs}"));
     }
-    let ntsc = shape.ntsc.unwrap_or(flags >> 2 & 3 == 2);
-    let (clock, screen, cia) = if ntsc { NTSC } else { PAL };
-    let is_8580 = shape.model_8580.unwrap_or(flags >> 4 & 3 == 2);
+    let ntsc = shape.ntsc.unwrap_or(head.ntsc());
+    let (clock, ..) = if ntsc { NTSC } else { PAL };
+    let is_8580 = shape.model_8580.unwrap_or(head.is_8580());
 
     let mut cpu = Cpu::new();
     cpu.mem[load..load + data.len()].copy_from_slice(data);
     cpu.mem[1] = 0x37;
     cpu.call(if init != 0 { init } else { load } as u16, (song - 1) as u8)?;
-    // A song is called once a screen, or by CIA 1's timer A as the
-    // init routine left it (bits past the 32nd go by the 32nd).
-    let cycles = if speed >> (song - 1).min(31) & 1 != 0 {
-        let timer = cpu.word(0xDC04) as u64;
-        (if timer != 0 { timer } else { cia }) + 1
-    } else {
-        screen
-    };
+    let cycles = head.cycles(song, ntsc, cpu.word(0xDC04));
     let seconds = if shape.seconds != 0.0 { shape.seconds } else { 600.0 };
     let limit = (seconds * clock as f64 / cycles as f64).round_ties_even() as usize;
     // A frame's writes, and the state the machine was left in after
