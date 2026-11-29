@@ -1087,6 +1087,47 @@ song, a choice converted and the row's other options kept.
 
 Owed: nothing but the user's look at it.
 
+## A SID tune for two chips — built 2026-11-29; not on a clock
+
+A file that names a second chip's address (PSID 3 and 4; 364 of the
+collection's) is played in half today: the second chip's writes are
+left out. The reference gives each chip its own emulation and, to one
+loudspeaker, half their sum.
+
+- **The clip** keeps its magics and header. Flag bit 2 says two
+  chips, bit 3 that the second is an 8580 (the file's own bits for
+  it; none is the first chip's model, and `model=` is both). A write
+  whose register byte is `0x20` to `0x38` is the second chip's
+  register of that less `0x20`: under `0x40`, so the record's packing
+  is as it was. A firmware with one chip reads neither flag and
+  writes no register past the 25th, so it plays the first chip's
+  half, as before; for v0.5 the maker leaves the second chip out and
+  says so, and the clip is the bytes it was.
+- **The player**: a `Tune` has two chips and runs the second only
+  for a clip that says so, each a run at a time into its own sums,
+  and halves their sum before the one shaper. A skip passes both.
+  Half and not TurboSound's three quarters: a speaker's clip has no
+  limiter, and the three voices at their top are its full scale.
+- **The converter**: the second chip's registers beside the first's
+  (the writes, `mute`, the registers put back at a cut), and its
+  voice 3 read as the first's is. Its volume is not begun at 15: the
+  reference gives that to the first chip alone. A third chip stays
+  left out, in words.
+- **The check**: `cargo sid-check` holds both chips' registers to the
+  reference's, which `sidref` prints already.
+
+Built so. Of the collection's 325 PSID files for two chips and no
+third, 30 s each: 315 have both chips' registers the same as the
+reference's at every call, 9 differ (most in both chips alike, as
+tunes for one chip do; one plays the zero page as its notes) and one
+stops on an instruction the 6502 has not got. The sample of 400 is
+as it was. On the host two chips cost 1.8 to 2.1 times one; 408
+bytes of flash, the stack and `.rwtext` as they were. A clip of a
+tune for one chip is the bytes it was.
+
+Owed: the cost on a clock (one chip is 13 % of the processor) and a
+listen; `packs/2sid-speaker.bin` is eight such tunes for a speaker.
+
 ## Checks still owed
 
 A line is struck or deleted when its check is made or no longer

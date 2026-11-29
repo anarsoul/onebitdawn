@@ -29,7 +29,7 @@ use onebitdawn_core::sid::{MAGIC, MIN_REF, PACKED_MAGIC, REGISTERS};
 use crate::bytes::{Data, text};
 use crate::packrefs::{Tokens, leb128, pack};
 use crate::shape::section;
-use crate::{Options, Output};
+use crate::{Firmware, Options, Output};
 
 pub mod scan;
 mod third;
@@ -37,6 +37,12 @@ mod third;
 const MIN: usize = MIN_REF as usize;
 const HEADER: usize = 40;
 const REGS: usize = REGISTERS as usize;
+/// What a second chip's register is in a record more than the
+/// first's (`sid`'s `SECOND`), and the flags that say there is one
+/// and that it is an 8580.
+const SECOND: u8 = 0x20;
+const TWO: u8 = 4;
+const SECOND_8580: u8 = 8;
 const FAST: u32 = 31250;
 /// Clock in Hz, cycles a screen, and what CIA 1's timer A holds when
 /// the KERNAL has set it up: 60 Hz.
@@ -333,6 +339,14 @@ struct Cpu {
     /// The volume is as the machine began with it, before the first
     /// call of the play routine (`begun`).
     unwritten: bool,
+    /// The second chip, for a tune that has one and a clock that
+    /// plays it (`two`): its registers, whose writes are with the
+    /// first's at `SECOND` more, and its voice 3. Its volume is
+    /// nought until the tune writes it, as in the reference's
+    /// machine, which gives the first chip alone its 15.
+    two: bool,
+    second: [u8; REGS],
+    second_third: third::Third,
     notes: BTreeMap<String, usize>,
     raster: u8,
     ops: [Option<(Op, Mode)>; 256],
@@ -403,6 +417,9 @@ impl Cpu {
             writes: Vec::new(),
             volume_writes: 0,
             unwritten: false,
+            two: false,
+            second: [0; REGS],
+            second_third: third::Third::new(false),
             notes: BTreeMap::new(),
             raster: 0,
             ops: table(),
@@ -452,8 +469,14 @@ impl Cpu {
         if let Some(probe) = &mut self.probe {
             probe.read(addr);
         }
-        if self.other(addr) {
-            return 0;
+        if let Some(which) = self.other(addr) {
+            // The second chip's voice 3 as the first's; nothing else
+            // of it, and nothing of a chip that is not played.
+            return match addr & 0x1F {
+                0x1B if which == 0 && self.two => self.second_third.oscillator(self.cycles),
+                0x1C if which == 0 && self.two => self.second_third.level(self.cycles),
+                _ => 0,
+            };
         }
         if (0xD400..0xD800).contains(&addr) {
             // The paddles are not there (all ones), voice 3 is read
@@ -498,8 +521,19 @@ impl Cpu {
             self.started = self.cycles;
         }
         self.mem[addr as usize] = value;
-        if self.other(addr) {
-            *self.notes.entry("writes a second chip, which the clock has not got; the first chip's half of the tune is played".into()).or_default() += 1;
+        if let Some(which) = self.other(addr) {
+            let register = (addr & 0x1F) as usize;
+            if which != 0 {
+                *self.notes.entry("writes a third chip, which the clock has not got; the tune is played without it".into()).or_default() += 1;
+            } else if !self.two {
+                *self.notes.entry("writes a second chip, which this clock has not got; the first chip's half of the tune is played".into()).or_default() += 1;
+            } else if register < REGS {
+                self.second_third.write(self.cycles, register, value);
+                if self.second[register] != value {
+                    self.second[register] = value;
+                    self.writes.push((SECOND | register as u8, value));
+                }
+            }
             return;
         }
         if (0xD400..0xD800).contains(&addr) {
@@ -575,6 +609,7 @@ impl Cpu {
         (cpu.mem[0xDC04], cpu.mem[0xDC05]) = (timer as u8, (timer >> 8) as u8);
         cpu.others = head.others;
         cpu.third = third::Third::new(head.is_8580());
+        cpu.second_third = third::Third::new(head.second_8580());
         cpu.linger = if head.is_8580() { LINGER.1 } else { LINGER.0 };
         cpu
     }
@@ -673,9 +708,13 @@ impl Cpu {
         flags
     }
 
-    /// Whether an address is a chip's past the first.
-    fn other(&self, addr: u16) -> bool {
-        addr >= 0xD400 && self.others.contains(&(addr & !0x1F))
+    /// Which of the chips past the first an address is of: 0 the
+    /// second, 1 the third.
+    fn other(&self, addr: u16) -> Option<usize> {
+        if addr < 0xD400 {
+            return None;
+        }
+        self.others.iter().position(|&at| at == addr & !0x1F)
     }
 
     /// CIA 1's timer A as last written: what it counts from.
@@ -1225,6 +1264,9 @@ pub struct Shape {
     pub flat: bool,
     /// The record unpacked (`SID1`), for a firmware before 2026-11-16.
     pub plain: bool,
+    /// A second chip's part of a tune that has one: not for a clock
+    /// at v0.5, which has one chip.
+    pub second: bool,
 }
 
 impl Shape {
@@ -1241,11 +1283,12 @@ impl Shape {
             Output::Buzzer => (300.0, 1, false),
             Output::Speaker => (150.0, 2, true),
         };
-        Shape { song: 0, seconds: 0.0, mute: 0, model_8580: None, ntsc: None, highpass, passes, drive: 0, release: 0, steps: 0, rate: FAST, flat, plain: false }
+        Shape { song: 0, seconds: 0.0, mute: 0, model_8580: None, ntsc: None, highpass, passes, drive: 0, release: 0, steps: 0, rate: FAST, flat, plain: false, second: true }
     }
 
-    pub fn options(output: Output, options: &mut Options) -> Result<Self, String> {
+    pub fn options(output: Output, firmware: Firmware, options: &mut Options) -> Result<Self, String> {
         let mut shape = Shape::new(output);
+        shape.second = firmware.two_sids();
         // Either says which, whatever the output's own is.
         match (options.flag("flat")?, options.flag("limiter")?) {
             (true, true) => return Err("flat or limiter, not both".into()),
@@ -1378,6 +1421,15 @@ impl<'a> Head<'a> {
         self.flags >> 4 & 3 == 2
     }
 
+    /// The second chip's model: its own bits, or the first's where
+    /// they say nothing.
+    pub fn second_8580(&self) -> bool {
+        match self.flags >> 6 & 3 {
+            0 => self.is_8580(),
+            model => model == 2,
+        }
+    }
+
     /// Whether a song (from 1) is called by CIA 1's timer A and not
     /// by the screen (bits past the 32nd go by the 32nd).
     fn timed(&self, song: usize) -> bool {
@@ -1411,6 +1463,8 @@ pub struct Calls {
     /// The registers after the init routine, then after each call.
     pub begun: [u8; REGS],
     pub calls: Vec<[u8; REGS]>,
+    /// A second chip's after each call, for a file that names one.
+    pub second: Option<Vec<[u8; REGS]>>,
     /// Why the calls ended early, if they did.
     pub stopped: Option<String>,
 }
@@ -1443,11 +1497,12 @@ pub fn calls(file: &[u8], song: usize, seconds: f64) -> Result<Calls, String> {
     let ntsc = head.ntsc();
     let (clock, ..) = if ntsc { NTSC } else { PAL };
     let mut cpu = Cpu::loaded(&head, ntsc);
+    cpu.two = head.others[0] != 0;
     cpu.init(&head, song).map_err(|e| format!("init: {e}"))?;
     cpu.begun(&head, song, ntsc);
     let cycles = cpu.period;
     let limit = (seconds * clock as f64 / cycles as f64).round_ties_even() as u64 * cycles;
-    let mut out = Calls { song, ntsc, clock, cycles, spans: Vec::new(), begun: cpu.sid, calls: Vec::new(), stopped: None };
+    let mut out = Calls { song, ntsc, clock, cycles, spans: Vec::new(), begun: cpu.sid, calls: Vec::new(), second: cpu.two.then(Vec::new), stopped: None };
     let mut run = 0;
     while run < limit && out.calls.len() < CALLS {
         match cpu.play(&head, song, ntsc) {
@@ -1461,6 +1516,9 @@ pub fn calls(file: &[u8], song: usize, seconds: f64) -> Result<Calls, String> {
             }
         }
         out.calls.push(cpu.sid);
+        if let Some(second) = &mut out.second {
+            second.push(cpu.second);
+        }
     }
     Ok(out)
 }
@@ -1505,8 +1563,11 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     let ntsc = shape.ntsc.unwrap_or(head.ntsc());
     let (clock, ..) = if ntsc { NTSC } else { PAL };
     let is_8580 = shape.model_8580.unwrap_or(head.is_8580());
+    let second_8580 = shape.model_8580.unwrap_or(head.second_8580());
 
     let mut cpu = Cpu::loaded(&head, ntsc);
+    cpu.two = shape.second && head.others[0] != 0;
+    let two = cpu.two;
     cpu.init(&head, song)?;
     cpu.begun(&head, song, ntsc);
     let cycles = cpu.period;
@@ -1542,7 +1603,8 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     let found = looped.is_some();
     let looped = looped.unwrap_or_else(|| {
         // Cut: it starts over from the top, with the chip as it was then.
-        frames.push((0..REGS).filter(|&r| cpu.sid[r] != 0).map(|r| (r as u8, 0)).collect());
+        let first = (0..REGS).filter(|&r| cpu.sid[r] != 0).map(|r| (r as u8, 0));
+        frames.push(first.chain((0..REGS).filter(|&r| cpu.second[r] != 0).map(|r| (SECOND | r as u8, 0))).collect());
         spans.push(cpu.period);
         0
     });
@@ -1558,8 +1620,8 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
         if mute > if looped != 0 { looped } else { frames.len() - 1 } {
             return Err(format!("mute={mute}: the tune goes round to frame {looped}, and has {}", frames.len()));
         }
-        const CONTROLS: [u8; 3] = [4, 11, 18];
-        let (mut meant, mut written) = ([0u8; REGS], [0u8; REGS]);
+        const CONTROLS: [u8; 6] = [4, 11, 18, SECOND | 4, SECOND | 11, SECOND | 18];
+        let (mut meant, mut written) = ([0u8; 0x40], [0u8; 0x40]);
         for (n, writes) in frames.iter_mut().enumerate().take(mute + 1) {
             let mut kept = Vec::new();
             if n == mute {
@@ -1627,7 +1689,8 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     }
     let total: u64 = spans.iter().sum();
     let ms = ((total * 1000) as f64 / clock as f64).round_ties_even() as u32;
-    let mut header = vec![is_8580 as u8 | if shape.flat { 2 } else { 0 }, shape.drive, shape.release, shape.passes];
+    let chips = if two { TWO | if second_8580 { SECOND_8580 } else { 0 } } else { 0 };
+    let mut header = vec![is_8580 as u8 | if shape.flat { 2 } else { 0 } | chips, shape.drive, shape.release, shape.passes];
     for n in [clock as u32, ms, unit as u32, count as u32, 0] {
         header.extend(n.to_le_bytes());
     }
@@ -1643,7 +1706,9 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     } else {
         format!("{:.2} to {:.2} calls a second by its timer, in frames of {:.2} ms", clock as f64 / longest as f64, clock as f64 / shortest as f64, unit as f64 * 1000.0 / clock as f64)
     };
-    notes.push(format!("\"{name}\" by {author} ({released}), song {song} of {songs}, {}, {}, {rate}", if is_8580 { "8580" } else { "6581" }, if ntsc { "NTSC" } else { "PAL" }));
+    let named = |new: bool| if new { "8580" } else { "6581" };
+    let model = if two { format!("two chips, {} and {}", named(is_8580), named(second_8580)) } else { named(is_8580).to_string() };
+    notes.push(format!("\"{name}\" by {author} ({released}), song {song} of {songs}, {}, {}, {rate}", model, if ntsc { "NTSC" } else { "PAL" }));
     if frames.len() >= CALLS {
         notes.push(format!("stopped at {CALLS} calls"));
     }
@@ -1956,9 +2021,41 @@ mod tests {
         (file[5], file[0x7A]) = (3, 0x42);
         assert_eq!(Head::parse(&file).unwrap().others, [0xD420, 0]);
         assert_eq!(calls(&file, 0, 0.1).unwrap().calls[0][0], 1);
+        let run = calls(&file, 0, 0.1).unwrap();
+        assert_eq!(run.calls[0][0], 1);
+        // The second chip's own registers, the volume nought where
+        // the tune leaves it: the first's alone begins at 15.
+        let second = run.second.unwrap();
+        assert_eq!((second[0][0], second[0][24], run.calls[0][24]), (0x55, 0, 0x0F));
+        // The clip has both for a clock with two chips, the second's
+        // model the file's own (the first's 6581, here an 8580)...
+        file[0x77] = 0x80;
         let mut notes = Vec::new();
-        convert(&file, &Shape::new(Output::Speaker), &mut notes).unwrap();
+        let mut shape = Shape::new(Output::Speaker);
+        (shape.plain, shape.seconds) = (true, 0.1);
+        let clip = convert(&file, &shape, &mut notes).unwrap();
+        assert_eq!(clip[4] & (TWO | SECOND_8580 | 1), TWO | SECOND_8580);
+        assert!(hex(&clip[HEADER..]).starts_with("180f00012055"), "{}", hex(&clip[HEADER..]));
+        assert!(notes.iter().any(|note| note.contains("two chips, 6581 and 8580")), "{notes:?}");
+        assert!(!notes.iter().any(|note| note.contains("not played")), "{notes:?}");
+        // ... and at the cut the second's registers go back to nought.
+        assert!(hex(&clip[HEADER..]).contains("18002000"), "{}", hex(&clip[HEADER..]));
+        // For a clock with one, the first chip's half, and said.
+        shape.second = false;
+        let mut notes = Vec::new();
+        let clip = convert(&file, &shape, &mut notes).unwrap();
+        assert_eq!(clip[4] & (TWO | SECOND_8580), 0);
+        assert!(hex(&clip[HEADER..]).starts_with("180f0001"), "{}", hex(&clip[HEADER..]));
         assert!(notes.iter().any(|note| note.contains("a second chip")), "{notes:?}");
+        // A third chip is left out of either.
+        (file[5], file[0x7B]) = (4, 0x44);
+        let low = file.len() - 3;
+        file[low] = 0x40;
+        let mut notes = Vec::new();
+        shape.second = true;
+        let clip = convert(&file, &shape, &mut notes).unwrap();
+        assert!(hex(&clip[HEADER..]).starts_with("180f000185"), "{}", hex(&clip[HEADER..]));
+        assert!(notes.iter().any(|note| note.contains("a third chip")), "{notes:?}");
     }
 
     /// The 6502 against the one of `scripts/sid2clip.py`, which the

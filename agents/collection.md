@@ -386,6 +386,11 @@ twelve cores:
 cargo sid-check --seconds 30 --list local/sid-sample.txt > local/sid-sample-check.tsv
 ```
 
+A file that names a second chip is held by both chips' registers
+(`sidref` prints each chip's), the second's numbered from 25 in what
+is printed; a third's are not held. The list of them is
+`cargo sid-scan --index local/sid.tsv --with sid2 --without sid3,rsid --paths`.
+
 How a tune goes: `same`; `timing`, the same
 registers in the same order kept for other numbers of calls;
 `differs`, with the registers and the calls of each; `spread`, the

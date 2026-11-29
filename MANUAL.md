@@ -133,9 +133,10 @@ asks which of the three to write; later, upload one in the other's
 place.
 
 A pack of your own is made of tracker modules (`.xm`, `.mod`, `.s3m`),
-Commodore 64 tunes (`.sid`), ZX Spectrum ones (`.pt3`, for one AY
-chip or, from the release after v0.5, for TurboSound's two) and sound
-files (`.wav`), up to 16 clips:
+Commodore 64 tunes (`.sid`, for one SID chip or, from the release
+after v0.5, for two), ZX Spectrum ones (`.pt3`, for one AY chip or,
+from the same release, for TurboSound's two) and sound files
+(`.wav`), up to 16 clips:
 
 - in a browser, at <https://anarsoul.github.io/onebitdawn/pack/>: drop
   the files, set each one's label, hear it as the clock will play it,

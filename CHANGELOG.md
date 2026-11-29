@@ -13,6 +13,12 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Added
 
+- A Commodore 64 tune for two SID chips (a PSID file that names a
+  second chip's address) is played with both, each chip the model
+  the file says, mixed at half their sum. The pack maker left the
+  second chip out; it still does for a clock at v0.5, and says so,
+  and such a clip in a newer pack is played there as the first
+  chip's half. A third chip is left out.
 - A ZX Spectrum tune for two chips, TurboSound, as Vortex Tracker
   writes it (two modules in one `.pt3`), is played, each module on a
   chip of its own (on `next`, for the release after v0.5). The pack

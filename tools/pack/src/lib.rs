@@ -110,6 +110,11 @@ impl Firmware {
         self != Firmware::V0_5
     }
 
+    /// Whether its SID player has two chips.
+    pub fn two_sids(self) -> bool {
+        self != Firmware::V0_5
+    }
+
     /// The channels its module player has: a module with more is
     /// refused for it. v0.5 reads a clip's rows as twenty channels at
     /// most, so one of more would be played wrong there, not refused.
@@ -379,7 +384,7 @@ fn made(source: &Source, kind: Kind, target: Target, notes: &mut Vec<String>) ->
         }),
         Kind::Pt3 if !firmware.turbo() && pt3c::is_turbo(&source.data) => Err(format!("a TurboSound tune, for two chips; a clock at {} has one", firmware.text())),
         Kind::Pt3 => pt3c::Shape::options(output, limiter, &mut options).and_then(|shape| pt3c::convert(&source.data, &shape, notes)),
-        Kind::Sid => sidc::Shape::options(output, &mut options).and_then(|shape| sidc::convert(&source.data, &shape, notes)),
+        Kind::Sid => sidc::Shape::options(output, firmware, &mut options).and_then(|shape| sidc::convert(&source.data, &shape, notes)),
         Kind::Wav => wav::Shape::options(output, firmware, &mut options).and_then(|shape| wav::convert(&source.data, &shape, notes)),
     }?;
     options.finish(kind)?;

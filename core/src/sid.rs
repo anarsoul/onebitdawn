@@ -23,6 +23,9 @@
 //! with the register's resonance and its three taps, the routing of
 //! voices into or past it, voice 3's mute and the volume.
 //!
+//! A tune for two chips has two of them (`TWO`), mixed at half
+//! their sum.
+//!
 //! Not played: samples through the volume register (the record keeps a
 //! frame's writes, not their timing within it). What a tune reads
 //! back from the chip, voice 3's oscillator and envelope, the
@@ -51,7 +54,8 @@ pub const MAGIC: &[u8; 4] = b"SID1";
 pub const PACKED_MAGIC: &[u8; 4] = b"SID2";
 /// The fewest items a packed record's short reference stands for.
 pub const MIN_REF: u32 = 3;
-/// The header: magic; flags (bit 0: an 8580, else a 6581; `FLAT`); the
+/// The header: magic; flags (bit 0: an 8580, else a 6581; `FLAT`;
+/// `TWO` and `SECOND_8580`); the
 /// limiter's drive and release (0 for the shaper's own) and how many
 /// times the high-pass is applied; the C64's clock in Hz as `u32`; the
 /// length in ms, played once; the clock cycles a frame; the frames;
@@ -65,6 +69,15 @@ const HEADER: usize = 40;
 /// gain, 127 for `FLAT_KNEE` as full scale. A firmware older than the
 /// flag plays such a clip limited.
 const FLAT: u8 = 2;
+/// Flags bit 2: a tune for two chips. A write whose register is
+/// `SECOND` or over is the second chip's register of that less
+/// `SECOND`, and the two are mixed at half their sum, as the
+/// reference mixes them for one loudspeaker. Bit 3: the second chip
+/// is an 8580. A firmware older than the flags plays the first chip
+/// alone: it has no register past the 25th.
+const TWO: u8 = 4;
+const SECOND_8580: u8 = 8;
+const SECOND: u8 = 0x20;
 /// The limiter's knee for a `FLAT` clip, in `Shaper::new`'s 1024s: the
 /// three voices at their top level, as `pt3`'s. The filter's resonance
 /// and a tune's own drive may pass it, and what does is clipped.
@@ -807,6 +820,9 @@ pub struct Tune<'a> {
     packed: bool,
     refs: Refs,
     chip: Chip,
+    /// The second chip, run for a tune that has one (`TWO`).
+    second: Chip,
+    two: bool,
     shaper: Shaper,
     /// A sample's steps' worth of the pool, and all but the last
     /// step's: with more than that in the pool a sample's steps are
@@ -843,6 +859,8 @@ impl<'a> Tune<'a> {
             packed: byte(data, 3) == PACKED_MAGIC[3],
             refs: Refs::new(),
             chip: Chip::new(clock, byte(data, 4) & 1 != 0, oversample, rate),
+            second: Chip::new(clock, byte(data, 4) & SECOND_8580 != 0, oversample, rate),
+            two: byte(data, 4) & TWO != 0,
             shaper: Shaper::new(byte(data, 5), byte(data, 6), 1 + fast as u32, core::array::from_fn(|i| word(data, 28 + 2 * i) as i16), byte(data, 7), true, if byte(data, 4) & FLAT != 0 { FLAT_KNEE } else { 0 }),
             sample: clock as i64 * oversample as i64,
             within: clock as i64 * (oversample as i64 - 1),
@@ -906,6 +924,13 @@ impl<'a> Tune<'a> {
         }
         let mut mix = [0i32; BLOCK];
         self.chip.render(&mut mix[..made]);
+        if self.two {
+            let mut other = [0i32; BLOCK];
+            self.second.render(&mut other[..made]);
+            for (mix, other) in mix.iter_mut().zip(other) {
+                *mix = (*mix + other) >> 1;
+            }
+        }
         for (out, &mix) in self.run.iter_mut().zip(&mix[..made]) {
             *out = self.shaper.run(mix);
         }
@@ -914,7 +939,7 @@ impl<'a> Tune<'a> {
 
     /// The chip's output for one sample, before the shaping.
     fn next_mix(&mut self) -> Option<i32> {
-        let mut sum = 0;
+        let (mut sum, mut other) = (0, 0);
         for _ in 0..self.chip.oversample {
             while self.pool <= 0 {
                 self.next_frame();
@@ -925,8 +950,12 @@ impl<'a> Tune<'a> {
             }
             self.pool -= self.clock;
             sum += self.chip.clock();
+            if self.two {
+                other += self.second.clock();
+            }
         }
-        Some(self.chip.mean(sum))
+        let mix = self.chip.mean(sum);
+        Some(if self.two { (mix + self.second.mean(other)) >> 1 } else { mix })
     }
 
     /// A frame begins: its writes, if the record has any for it.
@@ -970,7 +999,12 @@ impl<'a> Tune<'a> {
                 self.wait = (b & 0x7F) as u32;
                 return;
             }
-            self.chip.write(b, byte(self.d, self.cursor));
+            let value = byte(self.d, self.cursor);
+            if b < SECOND {
+                self.chip.write(b, value);
+            } else {
+                self.second.write(b - SECOND, value);
+            }
             self.cursor += 1;
         }
     }
@@ -1062,6 +1096,9 @@ impl Tune<'_> {
             let n = ((self.pool + self.clock - 1) / self.clock).min(left.min(1 << 20) as i64) as u32;
             self.pool -= self.clock * n as i64;
             self.chip.pass(n);
+            if self.two {
+                self.second.pass(n);
+            }
             left -= n as u64;
         }
         ((all - left) / self.chip.oversample as u64) as u32
@@ -1660,6 +1697,55 @@ mod tests {
                 assert!(runs > want.len() * 4 / 5, "{runs} of {}", want.len());
             }
         }
+    }
+
+    #[test]
+    fn two_chips_are_half_their_sum() {
+        let a: &[(u8, u8)] = &[(0, 0x50), (1, 0x10), (5, 0x29), (6, 0xA4), (2, 0), (3, 8), (4, 0x41), (7, 0x33), (8, 0x21), (12, 0x08), (13, 0xF2), (11, 0x15), (22, 0x40), (23, 0xF1), (24, 0x1F)];
+        let b: &[(u8, u8)] = &[(1, 0x20), (4, 0x40), (11, 0x23), (22, 0x80), (24, 0x5F)];
+        // The same writes to the second chip, and others.
+        let there = |writes: &[(u8, u8)]| -> Vec<(u8, u8)> { writes.iter().map(|&(r, v)| (r + SECOND, v)).collect() };
+        let both = |one: &[(u8, u8)], other: &[(u8, u8)]| -> Vec<(u8, u8)> { one.iter().copied().chain(there(other)).collect() };
+        let one = clip(&[(a, 3), (b, 2), (a, 2)], 1);
+        let other = clip(&[(b, 3), (a, 2), (b, 2)], 1);
+        let alone = raw_mix(&one);
+        assert!(alone.iter().any(|s| s.unsigned_abs() > 1000));
+
+        // A clip of one chip with the second's writes in it is the
+        // first chip's, as a firmware before the flag plays it.
+        let (aa, bb, ab, ba) = (both(a, a), both(b, b), both(a, b), both(b, a));
+        let mut twice = clip(&[(&aa, 3), (&bb, 2), (&aa, 2)], 1);
+        assert!(raw_mix(&twice) == alone);
+        // Two chips written alike are either.
+        twice[4] |= TWO | SECOND_8580;
+        assert!(raw_mix(&twice) == alone);
+        // The second a 6581 is another sound.
+        twice[4] &= !SECOND_8580;
+        assert!(raw_mix(&twice) != alone);
+
+        // Two chips written differently: half the sum of each alone,
+        // to the rounding.
+        let mut mixed = clip(&[(&ab, 3), (&ba, 2), (&ab, 2)], 1);
+        mixed[4] |= TWO | SECOND_8580;
+        let (got, other) = (raw_mix(&mixed), raw_mix(&other));
+        assert_eq!(got.len(), alone.len());
+        for ((&got, &a), &b) in got.iter().zip(&alone).zip(&other) {
+            assert!((got as i32 - (a as i32 + b as i32) / 2).abs() <= 1, "{got} of {a} and {b}");
+        }
+        // By runs as by samples, and a skip moves both chips.
+        for (steps, fast) in [(0, 0), (2, 1)] {
+            (mixed[38], mixed[39]) = (steps, fast);
+            let want = samples(&mixed, 20_000);
+            for some in [BLOCK, 5] {
+                assert!(by_runs(&mixed, want.len(), some).0 == want, "{steps} steps, fast {fast}, {some} a run");
+            }
+        }
+        let mut played = Tune::new(&mixed);
+        (0..3000).for_each(|_| _ = played.next_sample());
+        let mut skipped = Tune::new(&mixed);
+        assert_eq!(skipped.skip(3000), 3000);
+        let envelopes = |t: &Tune| [&t.chip, &t.second].map(|c| c.voice.map(|v| (v.env, v.phase, v.rate_counter)));
+        assert_eq!(envelopes(&skipped), envelopes(&played));
     }
 
     /// The same of every tune built in (`ALARM_CLIP`).

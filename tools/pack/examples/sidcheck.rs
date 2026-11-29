@@ -49,7 +49,9 @@
 //! converter's later calls is due. The reference's first call comes
 //! when its init routine ends if that took a period or more, and its
 //! second soon after: a first call that alone differs is not
-//! counted. The bits the chip has no use for are left out.
+//! counted. The bits the chip has no use for are left out. A tune
+//! for two chips is held by both chips' registers, the second's
+//! numbered from 25.
 //! `agents/collection.md` has the rest.
 
 use std::collections::BTreeMap;
@@ -61,17 +63,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use onebitdawn_pack::sidc::{Calls, calls};
 
-const REGS: usize = 25;
+/// A chip's registers, and those held: the first chip's and then a
+/// second's, nought where a tune has one chip. A second chip's
+/// register is so 25 more than the first's in what is printed.
+const CHIP: usize = 25;
+const REGS: usize = 2 * CHIP;
 type Regs = [u8; REGS];
 
 /// The bits of each register the chip reads: a pulse width has 12,
 /// the cutoff's low byte 3.
 const MASK: Regs = {
     let mut mask = [0xFF; REGS];
-    mask[3] = 0x0F;
-    mask[10] = 0x0F;
-    mask[17] = 0x0F;
-    mask[21] = 0x07;
+    let mut chip = 0;
+    while chip < REGS {
+        mask[chip + 3] = 0x0F;
+        mask[chip + 10] = 0x0F;
+        mask[chip + 17] = 0x0F;
+        mask[chip + 21] = 0x07;
+        chip += CHIP;
+    }
     mask
 };
 
@@ -134,8 +144,8 @@ fn reference() -> Result<PathBuf, String> {
     Ok(program)
 }
 
-/// What the reference made of a tune: the machine, and the first
-/// chip's registers at each change with the time in cycles.
+/// What the reference made of a tune: the machine, and the two
+/// chips' registers at each change with the time in cycles.
 struct Heard {
     ntsc: bool,
     /// The seconds it ran for.
@@ -150,9 +160,11 @@ fn hear(program: &Path, path: &Path, song: usize, seconds: f64, step: u64, exact
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let mut heard = Heard { ntsc: false, seconds, changes: Vec::new() };
+    let mut two = false;
     for line in text.lines() {
         if let Some(head) = line.strip_prefix("# song ") {
             heard.ntsc = head.split(' ').any(|word| word == "ntsc");
+            two = !head.contains(" chips 1 ");
             continue;
         }
         if line.starts_with('#') {
@@ -161,10 +173,15 @@ fn hear(program: &Path, path: &Path, song: usize, seconds: f64, step: u64, exact
         let bad = || format!("not the reference's line: {line}");
         let mut fields = line.split(' ');
         let at: u64 = fields.next().and_then(|f| f.parse().ok()).ok_or_else(bad)?;
-        let hex = fields.next().filter(|h| h.len() == 2 * REGS).ok_or_else(bad)?;
+        // A chip a field; a third is not held.
         let mut regs = [0; REGS];
-        for (r, reg) in regs.iter_mut().enumerate() {
-            *reg = u8::from_str_radix(&hex[2 * r..2 * r + 2], 16).map_err(|_| bad())?;
+        for (chip, hex) in fields.take(2).enumerate() {
+            if hex.len() != 2 * CHIP || (chip == 1 && !two) {
+                return Err(bad());
+            }
+            for r in 0..CHIP {
+                regs[chip * CHIP + r] = u8::from_str_radix(&hex[2 * r..2 * r + 2], 16).map_err(|_| bad())?;
+            }
         }
         heard.changes.push((at, regs));
     }
@@ -230,8 +247,11 @@ impl Verdict {
 fn hex(regs: &Regs) -> String {
     let mut out = String::new();
     for (r, value) in regs.iter().enumerate() {
-        if matches!(r, 7 | 14 | 21) {
-            out.push(' ');
+        if r == CHIP && regs[CHIP..] == [0; CHIP] {
+            break;
+        }
+        if matches!(r % CHIP, 7 | 14 | 21) || r == CHIP {
+            out.push_str(if r == CHIP { " | " } else { " " });
         }
         out.push_str(&format!("{value:02x}"));
     }
@@ -344,7 +364,16 @@ fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
     if ours.ntsc != heard.ntsc {
         return Verdict::not(format!("machine: ours {}, the reference's {}", if ours.ntsc { "NTSC" } else { "PAL" }, if heard.ntsc { "NTSC" } else { "PAL" }));
     }
-    let mine: Vec<Regs> = ours.calls.iter().map(masked).collect();
+    let mine: Vec<Regs> = (0..ours.calls.len())
+        .map(|n| {
+            let mut both = [0; REGS];
+            both[..CHIP].copy_from_slice(&ours.calls[n]);
+            if let Some(second) = &ours.second {
+                both[CHIP..].copy_from_slice(&second[n]);
+            }
+            masked(&both)
+        })
+        .collect();
     let found = if ours.spans.iter().all(|&span| span == ours.cycles) { even(ours, heard, &mine) } else { uneven(ours, heard, &mine) };
     let Some((theirs, differing, began)) = found else {
         return Verdict::not("spread".into());

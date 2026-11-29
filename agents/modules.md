@@ -503,6 +503,10 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   register writes of each frame, then a byte for the frames to the
   next, with a loop offset in the header. `SID2` is the same with
   references in it to writes and waits it has had before (`refs`).
+  A tune for two chips (the header's `TWO`) has the second chip's
+  writes among them at `SECOND` more; the tune runs the second
+  `Chip` beside the first, each by runs, and halves their sum before
+  the shaper. A clip without the flag never runs it.
 - `Chip` is a SID written for the clock. Three voices: accumulator,
   triangle with ring modulation, sawtooth, pulse, noise, sync, test
   bit, and the envelope with the chip's rate periods, exponential
@@ -564,8 +568,8 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   next begins, which is when this one ends if it ran past its
   period. `bare` is the 6502 with memory alone, for the test that
   holds its instructions to a digest made by another 6502.
-- `sidc::calls` is the registers after each call, as the converter
-  runs the tune, for `cargo sid-check` against libsidplayfp
+- `sidc::calls` is the registers after each call (a second chip's
+  beside them), as the converter runs the tune, for `cargo sid-check` against libsidplayfp
   (`agents/collection.md`).
 
 **`core/src/ay.rs`**: the AY-3-8910 (and YM2149), pure.

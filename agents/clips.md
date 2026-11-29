@@ -262,10 +262,20 @@ has must come out the same.
   the interrupt flags read as they would stand, a tempo the tune
   changes by that timer followed (the clip's frame is then a part of
   the shortest wait between two calls), a routine slower than its
-  period called when it ends, and the first chip alone of a tune for
+  period called when it ends, and the first two chips of a tune for
   two or three. No interrupts of the tune's own, no ROMs, no raster.
   `cargo sid-check` holds it to libsidplayfp
   (`agents/collection.md`).
+- A file that names a second chip's address (PSID 3 and 4) is a tune
+  for two: flags bit 2, bit 3 for a second chip that is an 8580 (the
+  file's bits for it, the first's model where they say nothing;
+  `model=` is both), and the second chip's writes in the record with
+  the first's, the register `0x20` more. Its volume is nought until
+  the tune writes it (the reference's driver gives the first chip
+  alone its 15) and its voice 3 is read as the first's is; `mute=` holds its gates
+  too. For a clock at v0.5 (`Firmware::two_sids`) its writes are left
+  out, with a note, and the clip is the first chip's as it was. A
+  third chip's are left out for any clock.
 - `song=` is which of the file's songs, the one it starts with if not
   given. A file of more than one gets a note that starts `song `,
   which the page shows to everyone as it does one that starts `not `;
