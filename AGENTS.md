@@ -123,6 +123,7 @@ cargo pack-wasm                          # the pack maker for its page, docs/pac
 cargo collection ~/Music/modules         # the pack maker and the module player over modules kept elsewhere (agents/collection.md)
 cargo pt3-check pt3                      # the PT3 player's registers against zxtune123's, over a folder of modules (agents/collection.md)
 cargo sid-scan --index local/sid.tsv     # what the .sid tunes of a collection use, and which use a thing; -o makes the index (agents/collection.md)
+cargo sid-check --list list.txt          # the SID converter's 6502 against libsidplayfp's registers, over the tunes named (agents/collection.md)
 node scripts/tz-check.mjs                # src/tz.js against zones with known rules
 WIFI_SSID='…' WIFI_PASSWORD='…' TZ_RULE='<-07>7' API_TOKEN='…' cargo run --release   # flash over USB, open the monitor
 API_TOKEN='…' scripts/ota.sh <ip>        # update over the LAN; with no arguments just the image file
@@ -437,9 +438,9 @@ them; `node scripts/tz-check.mjs` checks `src/tz.js`;
 for byte, and runs it over whatever is in the ignored music folders. The players'
 tests over real clips run only with `ALARM_CLIP` naming some, which
 the CI does in a second run. The module player's effects are held to
-openmpt123 and to a collection of modules by hand, and the PT3
-player to zxtune123 over one, with the tools of
-`agents/collection.md`. Not under test: `scan.rs`'s
+openmpt123 and to a collection of modules by hand, the PT3
+player to zxtune123 over one and the SID converter's 6502 to
+libsidplayfp over one, with the tools of `agents/collection.md`. Not under test: `scan.rs`'s
 `build_cycle`, `ring.rs` (its layout is `const`-asserted),
 `src/clip.rs`, `dhcpd.rs` and `dnsd.rs`,
 `storage.rs`'s map over the flash, `mqtt.rs`'s session loop,

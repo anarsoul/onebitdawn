@@ -285,3 +285,59 @@ before the chip did anything (the cost's section in `PLAN.md` or
 `HISTORY.md`). On a clock the figure is the `clip:` line of the
 serial log, the milliseconds filling of the milliseconds played, and
 a part's share is found by a build that leaves the part out.
+
+## The SID converter's 6502 against libsidplayfp
+
+`cargo sid-check` (`tools/pack/examples/sidcheck.rs`, whose header is
+its full account) runs each tune named in the converter's 6502
+(`sidc::calls`, the registers after each call of the play routine)
+and in libsidplayfp's C64, and holds the one to the other. The
+library is reached by `tools/sidref/sidref.cpp`, which the command
+builds into `target/sidref` when its source is newer (`c++`,
+`pkg-config libsidplayfp`).
+
+```
+cargo sid-scan --index local/sid.tsv --with 'read:osc3>100' --top 40 --paths > list.txt
+cargo sid-check --list list.txt > check.tsv        # a line a tune, the totals on the other stream
+cargo sid-check --seconds 10 --show 5 tune.sid     # the first calls that differ, ours over the reference's
+target/sidref tune.sid 0 5                         # the reference alone: the time in cycles, the registers
+```
+
+A minute of a tune is some three seconds of one core, the
+reference's: a list of some hundreds, not the collection.
+
+How a tune goes: `same`; `volume`, the only difference the volume
+the reference has at 15 from the start (the calls that differ are
+all of them for a tune that never writes it); `timing`, the same
+registers in the same order kept for other numbers of calls;
+`differs`, with the registers and the calls of each; `spread`, the
+reference's changes all over the converter's period, so not held
+(another tempo, or writes all through a frame); or the side that
+did not run it. A tune that differs is read against its line of the
+index: what it asked of the machine (`read:osc3`, `read:timer`,
+`read:raster`) is the first suspect.
+
+What the library gives, and what follows from it:
+
+- No word of a write, only the registers as last written
+  (`getSidStatus`), so the program looks every 200 cycles and
+  prints a change. What is held is the registers at a call's end,
+  which is what a clip holds; two writes of a register within a
+  call are not seen apart.
+- `play(n)` runs n events of its scheduler, not n cycles, and its
+  clock is in milliseconds. The time is counted from the samples
+  the lite chip (`SIDLiteBuilder`, the cheapest) makes: one every
+  `(clock << 4) / rate` sixteenths of a cycle, 20.5 cycles on a PAL
+  machine at 48 kHz. The program holds that to the library's
+  milliseconds at the end and fails if they part.
+- `getCia1TimerA` is not the count the tune set: it cannot say the
+  tempo.
+- `powerOnDelay` is random unless set; it is 0 here.
+- Which call is which is found: the reference's changes are put on
+  the converter's period, the widest part with none is where a call
+  ends, and the periods the reference's init routine took are the
+  shift at which the fewest calls differ. What the init routine
+  left is not held by itself: the reference's first call may come
+  in the period its init routine ended in.
+- It has no KERNAL here (no ROM files on the host), so a tune that
+  calls one runs on the library's stand-in.

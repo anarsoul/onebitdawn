@@ -988,6 +988,57 @@ impl<'a> Head<'a> {
     }
 }
 
+/// A tune's registers call by call, as the converter's 6502 leaves
+/// them: what `cargo sid-check` holds to a reference.
+pub struct Calls {
+    pub song: usize,
+    pub ntsc: bool,
+    /// The machine's clock, and the cycles between two calls.
+    pub clock: u64,
+    pub cycles: u64,
+    /// The registers after the init routine, then after each call.
+    pub begun: [u8; REGS],
+    pub calls: Vec<[u8; REGS]>,
+    /// Why the calls ended early, if they did.
+    pub stopped: Option<String>,
+}
+
+/// `seconds` of song `song` (0 for the file's first), run as
+/// `convert` runs it, with no search for where it goes round.
+pub fn calls(file: &[u8], song: usize, seconds: f64) -> Result<Calls, String> {
+    if file.starts_with(b"RSID") {
+        return Err("an RSID".into());
+    }
+    let head = Head::parse(file)?;
+    if head.play == 0 {
+        return Err("no play address".into());
+    }
+    if head.load + head.data.len() > 0x10000 {
+        return Err("loads past the end of memory".into());
+    }
+    let song = if song != 0 { song } else { head.first() };
+    if !(1..=head.songs).contains(&song) {
+        return Err(format!("song {song}: the file has {}", head.songs));
+    }
+    let ntsc = head.ntsc();
+    let (clock, ..) = if ntsc { NTSC } else { PAL };
+    let mut cpu = Cpu::new();
+    cpu.mem[head.load..head.load + head.data.len()].copy_from_slice(head.data);
+    cpu.mem[1] = 0x37;
+    cpu.call(if head.init != 0 { head.init } else { head.load } as u16, (song - 1) as u8).map_err(|e| format!("init: {e}"))?;
+    let cycles = head.cycles(song, ntsc, cpu.word(0xDC04));
+    let limit = (seconds * clock as f64 / cycles as f64).round_ties_even() as usize;
+    let mut out = Calls { song, ntsc, clock, cycles, begun: cpu.sid, calls: Vec::with_capacity(limit), stopped: None };
+    while out.calls.len() < limit {
+        if let Err(e) = cpu.call(head.play as u16, 0) {
+            out.stopped = Some(e);
+            break;
+        }
+        out.calls.push(cpu.sid);
+    }
+    Ok(out)
+}
+
 /// The clip of the tune in `file`, and what there is to say of it.
 pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
     if shape.release > 15 {
@@ -1156,6 +1207,33 @@ mod tests {
     /// run 3000 instructions, and everything they left behind hashed.
     /// The digest is the Python's (2026-11-19); seed 2162 runs off the
     /// end of memory, which that one did not survive.
+    #[test]
+    fn the_calls_are_the_registers_after_each() {
+        // A PSID of one song, PAL, called by the screen: init at
+        // $1000 sets the volume, play at $1003 counts in register 0.
+        let mut file = vec![0; 0x7C];
+        file[..4].copy_from_slice(b"PSID");
+        (file[5], file[7], file[8], file[10], file[12], file[13], file[15], file[17], file[0x77]) = (2, 0x7C, 0x10, 0x10, 0x10, 3, 1, 1, 0x04);
+        #[rustfmt::skip]
+        file.extend([
+            0x4C, 0x07, 0x10,                   // JMP $1007
+            0xEE, 0x00, 0xD4, 0x60,             // INC $D400, RTS
+            0xA9, 0x0F, 0x8D, 0x18, 0xD4, 0x60, // LDA #$0F, STA $D418, RTS
+        ]);
+        let run = calls(&file, 0, 0.1).unwrap();
+        assert_eq!((run.song, run.ntsc, run.clock, run.cycles), (1, false, 985248, 19656));
+        assert!(run.stopped.is_none());
+        let mut regs = [0; REGS];
+        regs[24] = 0x0F;
+        assert_eq!(run.begun, regs);
+        assert_eq!(run.calls.len(), 5);
+        for (n, call) in run.calls.iter().enumerate() {
+            regs[0] = n as u8 + 1;
+            assert_eq!(*call, regs);
+        }
+        assert_eq!(calls(&file, 2, 0.1).err().unwrap(), "song 2: the file has 1");
+    }
+
     #[test]
     fn the_6502_is_the_one_the_clips_were_made_with() {
         let mut total = Sha256::new();

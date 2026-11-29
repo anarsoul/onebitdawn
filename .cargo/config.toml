@@ -32,6 +32,9 @@ pt3-check = "run -q --release -p onebitdawn-pack --example pt3check --features d
 # index made once and asked (`tools/pack/examples/sidscan.rs`,
 # `agents/collection.md`).
 sid-scan = "run -q --release -p onebitdawn-pack --example sidscan --target host-tuple --"
+# The converter's 6502 against libsidplayfp's registers, over the
+# tunes named (`tools/pack/examples/sidcheck.rs`, `agents/collection.md`).
+sid-check = "run -q --release -p onebitdawn-pack --example sidcheck --target host-tuple --"
 
 [build]
 rustflags = [

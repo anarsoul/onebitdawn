@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Copyright (c) 2026 Vasily Khoruzhick
+
+//! The converter's 6502 against libsidplayfp, the reference, over
+//! `.sid` tunes kept outside the repository: each is run by
+//! `sidc::calls` as the converter runs it, for the chip's registers
+//! after each call of its play routine, and by `tools/sidref`, a small
+//! program over the library that this builds at need (`c++` and
+//! `pkg-config libsidplayfp`), for the registers the library's C64
+//! leaves the chip with as they change.
+//!
+//!     cargo sid-check [--seconds N] [--show N] [--jobs N] [--list FILE] path…
+//!
+//! A path is a file or a folder, searched to its bottom for `.sid`,
+//! and `path#N` is song N of a file; `--list` names a file of paths,
+//! one a line, as `cargo sid-scan --paths` writes. A line a tune: how
+//! it went, the calls held, the first that differs and how many do,
+//! the registers that differ with the calls of each, the path. Then
+//! the totals. `--show N` adds the first N differing calls of each
+//! tune, the converter's registers over the reference's. It exits
+//! with 1 unless every tune is the same.
+//!
+//! How it goes is `same`, or how it differs:
+//!
+//! - `volume`: only in the volume, which the reference has at 15
+//!   from the start and the converter at nought until the tune
+//!   writes it.
+//! - `timing`: in many calls, but the registers are the same ones in
+//!   the same order, each kept for another number of calls: a tempo
+//!   within the tune that is not the reference's.
+//! - `differs`: anything else.
+//!
+//! or why the two were not held:
+//!
+//! - `spread`: the reference's changes fall all over the converter's
+//!   period, so no call's end is found. Another tempo (a timer the
+//!   tune changes, or not the one the converter took), or writes all
+//!   through a frame.
+//! - `machine`: one side takes it for PAL and the other for NTSC.
+//! - `ours: …`, `reference: …`: one side did not run it.
+//!
+//! The library says nothing of a write, only the registers as last
+//! written, so what is held is the registers at a call's end, which
+//! is what a clip holds: the reference's changes are put on the
+//! converter's period, the widest part of it with none is taken for
+//! where a call ends, and the calls the reference's init routine took
+//! are the shift at which the most calls agree. The bits the chip has
+//! no use for are left out. `agents/collection.md` has the rest.
+
+use std::collections::BTreeMap;
+use std::panic::catch_unwind;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use onebitdawn_pack::sidc::{Calls, calls};
+
+const REGS: usize = 25;
+type Regs = [u8; REGS];
+
+/// The bits of each register the chip reads: a pulse width has 12,
+/// the cutoff's low byte 3.
+const MASK: Regs = {
+    let mut mask = [0xFF; REGS];
+    mask[3] = 0x0F;
+    mask[10] = 0x0F;
+    mask[17] = 0x0F;
+    mask[21] = 0x07;
+    mask
+};
+
+/// The most of a period's parts, and the cycles of the shortest part:
+/// the reference is looked at every 200 cycles.
+const PARTS: u64 = 64;
+const PART_CYCLES: u64 = 256;
+
+/// The share of the changes that must fall outside the quiet part, in
+/// hundredths, and the least of a period the quiet part may be, as a
+/// divisor.
+const BUSY: usize = 95;
+const QUIET: usize = 4;
+
+/// The hundredths of the calls that must differ for a tune to be
+/// asked whether it is the same registers at other times.
+const MANY: usize = 2;
+
+/// The longest the reference's init routine is given, in seconds.
+const INIT_SECONDS: u64 = 20;
+
+fn masked(regs: &Regs) -> Regs {
+    core::array::from_fn(|r| regs[r] & MASK[r])
+}
+
+fn tunes(path: &Path, into: &mut Vec<(PathBuf, usize)>) {
+    if path.is_dir() {
+        let mut entries: Vec<_> = std::fs::read_dir(path).into_iter().flatten().filter_map(Result::ok).map(|e| e.path()).collect();
+        entries.sort();
+        for entry in entries {
+            tunes(&entry, into);
+        }
+    } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("sid")) {
+        into.push((path.to_path_buf(), 0));
+    } else if let Some((file, song)) = path.to_str().and_then(|p| p.rsplit_once('#'))
+        && let Ok(song) = song.parse()
+    {
+        into.push((PathBuf::from(file), song));
+    }
+}
+
+/// The reference's program, built if its source is newer.
+fn reference() -> Result<PathBuf, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = root.join("tools/sidref/sidref.cpp");
+    let program = root.join("target/sidref");
+    let age = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    if age(&program).is_some_and(|built| age(&source).is_some_and(|written| built >= written)) {
+        return Ok(program);
+    }
+    let flags = Command::new("pkg-config").args(["--cflags", "--libs", "libsidplayfp"]).output().map_err(|e| format!("pkg-config: {e}"))?;
+    if !flags.status.success() {
+        return Err("pkg-config has no libsidplayfp".into());
+    }
+    let flags = String::from_utf8_lossy(&flags.stdout).into_owned();
+    let built = Command::new("c++").args(["-O2", "-o"]).arg(&program).arg(&source).args(flags.split_whitespace()).status().map_err(|e| format!("c++: {e}"))?;
+    if !built.success() {
+        return Err(format!("{} did not build", source.display()));
+    }
+    Ok(program)
+}
+
+/// What the reference made of a tune: the machine, and the first
+/// chip's registers at each change with the time in cycles.
+struct Heard {
+    ntsc: bool,
+    /// The seconds it ran for.
+    seconds: f64,
+    changes: Vec<(u64, Regs)>,
+}
+
+fn hear(program: &Path, path: &Path, song: usize, seconds: f64) -> Result<Heard, String> {
+    let out = Command::new(program).arg(path).arg(song.to_string()).arg(seconds.to_string()).output().map_err(|e| format!("{}: {e}", program.display()))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut heard = Heard { ntsc: false, seconds, changes: Vec::new() };
+    for line in text.lines() {
+        if let Some(head) = line.strip_prefix("# song ") {
+            heard.ntsc = head.split(' ').any(|word| word == "ntsc");
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let bad = || format!("not the reference's line: {line}");
+        let mut fields = line.split(' ');
+        let at: u64 = fields.next().and_then(|f| f.parse().ok()).ok_or_else(bad)?;
+        let hex = fields.next().filter(|h| h.len() == 2 * REGS).ok_or_else(bad)?;
+        let mut regs = [0; REGS];
+        for (r, reg) in regs.iter_mut().enumerate() {
+            *reg = u8::from_str_radix(&hex[2 * r..2 * r + 2], 16).map_err(|_| bad())?;
+        }
+        heard.changes.push((at, regs));
+    }
+    Ok(heard)
+}
+
+/// Where in a period of `cycles` the reference's calls end, in
+/// cycles: the middle of the widest part of the period that all but
+/// a few of the `changes` (their times in cycles) keep out of. `None`
+/// if they fall all over it.
+fn quiet(changes: &[u64], cycles: u64) -> Option<u64> {
+    let parts = (cycles / PART_CYCLES).clamp(8, PARTS) as usize;
+    let mut counts = vec![0usize; parts];
+    for &at in changes {
+        counts[(at % cycles * parts as u64 / cycles) as usize] += 1;
+    }
+    // The fullest parts that hold most of the changes are a call's;
+    // the few elsewhere are the init routine's, which starts anywhere.
+    let mut order: Vec<usize> = (0..parts).collect();
+    order.sort_by_key(|&p| core::cmp::Reverse(counts[p]));
+    let mut busy = vec![false; parts];
+    let mut held = 0;
+    for p in order {
+        if held * 100 >= changes.len() * BUSY {
+            break;
+        }
+        busy[p] = true;
+        held += counts[p];
+    }
+    let (mut best, mut from) = (0, 0);
+    for start in 0..parts {
+        if !busy[start] && busy[(start + parts - 1) % parts] {
+            let run = (0..parts).take_while(|n| !busy[(start + n) % parts]).count();
+            if run > best {
+                (best, from) = (run, start);
+            }
+        }
+    }
+    if best * QUIET < parts {
+        return None;
+    }
+    Some(((2 * from + best) as u64 * cycles / (2 * parts as u64)) % cycles)
+}
+
+/// How a tune went.
+struct Verdict {
+    /// `same`, `differs`, `spread`, or which side failed and how.
+    how: String,
+    held: usize,
+    first: usize,
+    differing: usize,
+    /// The calls each register differs in.
+    registers: [usize; REGS],
+    shown: Vec<String>,
+}
+
+impl Verdict {
+    fn not(how: String) -> Self {
+        Verdict { how, held: 0, first: 0, differing: 0, registers: [0; REGS], shown: Vec::new() }
+    }
+}
+
+fn hex(regs: &Regs) -> String {
+    let mut out = String::new();
+    for (r, value) in regs.iter().enumerate() {
+        if matches!(r, 7 | 14 | 21) {
+            out.push(' ');
+        }
+        out.push_str(&format!("{value:02x}"));
+    }
+    out
+}
+
+fn hold(ours: &Calls, heard: &Heard, show: usize) -> Verdict {
+    if ours.ntsc != heard.ntsc {
+        return Verdict::not(format!("machine: ours {}, the reference's {}", if ours.ntsc { "NTSC" } else { "PAL" }, if heard.ntsc { "NTSC" } else { "PAL" }));
+    }
+    let cycles = ours.cycles;
+    let times: Vec<u64> = heard.changes.iter().map(|&(at, _)| at).collect();
+    let Some(end) = quiet(&times, cycles) else {
+        return Verdict::not("spread".into());
+    };
+    // The reference's registers at the end of each period.
+    let mut theirs: Vec<Regs> = Vec::new();
+    let mut now = [0; REGS];
+    for (&at, (_, regs)) in times.iter().zip(&heard.changes) {
+        let period = ((at + cycles - end) / cycles) as usize;
+        while theirs.len() < period {
+            theirs.push(now);
+        }
+        now = masked(regs);
+    }
+    while theirs.len() as u64 <= (heard.seconds * ours.clock as f64) as u64 / cycles {
+        theirs.push(now);
+    }
+    // Ours after each call. What the init routine left is in them,
+    // and has no period of its own: the reference's first call may
+    // come in the period its init routine ended in.
+    let mine: Vec<Regs> = ours.calls.iter().map(masked).collect();
+    // The periods the reference's init routine took: the shift with
+    // the fewest calls that differ, over as many calls for each.
+    let most = ((INIT_SECONDS * ours.clock / cycles) as usize).min(theirs.len().saturating_sub(1) / 2);
+    let held = mine.len().min(theirs.len() - most);
+    let mut best = (usize::MAX, 0);
+    for shift in 0..=most {
+        let mut differing = 0;
+        for (a, b) in mine[..held].iter().zip(&theirs[shift..]) {
+            differing += (a != b) as usize;
+            if differing >= best.0 {
+                break;
+            }
+        }
+        if differing < best.0 {
+            best = (differing, shift);
+        }
+    }
+    let (differing, shift) = best;
+    let mut verdict = Verdict { how: "same".into(), held, first: 0, differing, registers: [0; REGS], shown: Vec::new() };
+    if differing != 0 && show != 0 {
+        verdict.shown.push(format!("  the reference's init routine took {shift} periods; ours over the reference's, the calls from 0"));
+    }
+    let mut seen = 0;
+    for (n, (a, b)) in mine[..held].iter().zip(&theirs[shift..]).enumerate() {
+        if a == b {
+            continue;
+        }
+        if seen == 0 {
+            verdict.first = n;
+        }
+        for r in 0..REGS {
+            verdict.registers[r] += (a[r] != b[r]) as usize;
+        }
+        if seen < show {
+            verdict.shown.push(format!("  {n:6}  {}\n          {}", hex(a), hex(b)));
+        }
+        seen += 1;
+    }
+    if differing != 0 {
+        let only_volume = (0..REGS).all(|r| (verdict.registers[r] != 0) == (r == 24));
+        verdict.how = if only_volume && mine[..held].iter().zip(&theirs[shift..]).all(|(a, b)| a == b || (a[24], b[24]) == (0, 0x0F)) {
+            "volume"
+        } else if differing * 100 >= held * MANY && in_order(&mine[..held], &theirs[shift..shift + held]) {
+            "timing"
+        } else {
+            "differs"
+        }
+        .into();
+    }
+    verdict
+}
+
+/// Whether two runs of registers are the same registers in the same
+/// order, each kept for whatever number of calls: all but a tenth of
+/// the shorter run's changes, from the start.
+fn in_order(mine: &[Regs], theirs: &[Regs]) -> bool {
+    let changes = |run: &[Regs]| {
+        let mut out: Vec<Regs> = Vec::new();
+        for regs in run {
+            if out.last() != Some(regs) {
+                out.push(*regs);
+            }
+        }
+        out
+    };
+    let (mine, theirs) = (changes(mine), changes(theirs));
+    let alike = mine.iter().zip(&theirs).take_while(|(a, b)| a == b).count();
+    alike * 10 >= mine.len().min(theirs.len()) * 9
+}
+
+fn check(program: &Path, path: &Path, song: usize, seconds: f64, show: usize) -> Verdict {
+    let file = match std::fs::read(path) {
+        Ok(file) => file,
+        Err(e) => return Verdict::not(format!("ours: not read: {e}")),
+    };
+    let ours = match catch_unwind(|| calls(&file, song, seconds)) {
+        Ok(Ok(ours)) => ours,
+        Ok(Err(e)) => return Verdict::not(format!("ours: {e}")),
+        Err(_) => return Verdict::not("ours: panic".into()),
+    };
+    if let Some(e) = &ours.stopped {
+        return Verdict::not(format!("ours: call {}: {e}", ours.calls.len()));
+    }
+    // The reference runs its init routine in the same time.
+    let heard = match hear(program, path, ours.song, seconds + INIT_SECONDS as f64) {
+        Ok(heard) => heard,
+        Err(e) => return Verdict::not(format!("reference: {e}")),
+    };
+    hold(&ours, &heard, show)
+}
+
+/// A message with its numbers taken out, for the totals.
+fn plain(message: &str) -> String {
+    let mut out = String::new();
+    let mut chars = message.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '$' || c.is_ascii_digit() {
+            let hex = c == '$';
+            while chars.peek().is_some_and(|n| if hex { n.is_ascii_hexdigit() } else { n.is_ascii_digit() }) {
+                chars.next();
+            }
+            out.push_str(if hex { "$…" } else { "…" });
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn run() -> Result<bool, String> {
+    let mut args = std::env::args().skip(1);
+    let (mut seconds, mut show, mut jobs) = (60.0, 0, std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let mut paths: Vec<PathBuf> = Vec::new();
+    while let Some(arg) = args.next() {
+        let mut value = |what: &str| args.next().ok_or(format!("{what} needs a value"));
+        match arg.as_str() {
+            "--seconds" => seconds = value("--seconds")?.parse().map_err(|_| "--seconds: not a number")?,
+            "--show" => show = value("--show")?.parse().map_err(|_| "--show: not a number")?,
+            "--jobs" => jobs = value("--jobs")?.parse().map_err(|_| "--jobs: not a number")?,
+            "--list" => {
+                let list = value("--list")?;
+                let text = std::fs::read_to_string(&list).map_err(|e| format!("{list}: {e}"))?;
+                paths.extend(text.lines().filter(|l| !l.is_empty()).map(PathBuf::from));
+            }
+            _ if arg.starts_with("--") => return Err(format!("{arg}: not an option; see the head of tools/pack/examples/sidcheck.rs")),
+            _ => paths.push(arg.into()),
+        }
+    }
+    let mut files = Vec::new();
+    for path in &paths {
+        tunes(path, &mut files);
+    }
+    if files.is_empty() {
+        return Err("no .sid files named".into());
+    }
+    let program = reference()?;
+    std::panic::set_hook(Box::new(|_| {}));
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, Verdict)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.max(1) {
+            scope.spawn(|| {
+                loop {
+                    let n = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((path, song)) = files.get(n) else { break };
+                    let verdict = check(&program, path, *song, seconds, show);
+                    done.lock().unwrap().push((n, verdict));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|&(n, _)| n);
+    let mut totals: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_register = [0usize; REGS];
+    for (n, verdict) in &done {
+        let (path, song) = &files[*n];
+        let registers: Vec<String> = (0..REGS).filter(|&r| verdict.registers[r] != 0).map(|r| format!("{r}:{}", verdict.registers[r])).collect();
+        for r in 0..REGS {
+            by_register[r] += (verdict.registers[r] != 0) as usize;
+        }
+        let song = if *song != 0 { format!("#{song}") } else { String::new() };
+        println!("{}\t{}\t{}\t{}\t{}\t{}{song}", verdict.how, verdict.held, verdict.first, verdict.differing, registers.join(" "), path.display());
+        for line in &verdict.shown {
+            println!("{line}");
+        }
+        *totals.entry(plain(&verdict.how)).or_default() += 1;
+    }
+    eprintln!("{} tunes", done.len());
+    let mut totals: Vec<_> = totals.into_iter().collect();
+    totals.sort_by_key(|&(_, n)| core::cmp::Reverse(n));
+    for (how, n) in &totals {
+        eprintln!("{n:7}  {how}");
+    }
+    let registers: Vec<String> = (0..REGS).filter(|&r| by_register[r] != 0).map(|r| format!("{r}:{}", by_register[r])).collect();
+    if !registers.is_empty() {
+        eprintln!("the tunes each register differs in: {}", registers.join(" "));
+    }
+    Ok(totals.iter().all(|(how, _)| how == "same"))
+}
+
+fn main() {
+    match run() {
+        Ok(true) => {}
+        Ok(false) => std::process::exit(1),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
+}

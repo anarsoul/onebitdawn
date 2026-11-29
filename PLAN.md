@@ -632,7 +632,7 @@ goes deeper than the boot, and half of the boot's depth is
 Owed: the rollback of `ota::init` (the third boot not confirmed)
 and the access point with this build, neither run.
 
-## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner built, the rest not
+## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner and the check of the registers built, no fix yet
 
 The collection is the High Voltage SID Collection in the ignored
 `local/sid/`: 61 157 files, 57 233 of them PSID. The reference is
@@ -691,6 +691,23 @@ the converter's to them over a list the scanner made, as
 `cargo pt3-check` does with zxtune. It says where the 6502 and its
 machine are wrong.
 
+Its design (2026-11-28). The library has no hook on a write for a
+program outside it, only the registers as last written
+(`getSidStatus`), so `tools/sidref/sidref.cpp` runs the tune some
+hundreds of cycles at a time and prints the registers whenever they
+changed, with the time in samples made (the cycles asked of `play`
+run short, the samples do not). `cargo sid-check` builds it at need,
+runs it and the converter's 6502 over each tune, and holds a call's
+registers as the converter leaves them to the reference's at the end
+of the same call. Which call is which is found, not known: the
+reference's changes fall in one part of the converter's period, the
+widest part with none is where a call ends, and the calls the init
+routine took are the shift at which the most frames agree. A tune
+whose changes fall all over the period (another tempo, or writes all
+through the frame) is reported as that and not compared. What is
+held is what a clip holds, the registers at a call's end; what
+happens within a call is the chip's step.
+
 **3. The chip against reSIDfp** by the same writes given to both, a
 feature at a time, on tunes the scanner names for it: the combined
 waveforms (an AND today), the 6581's filter, the envelope's corners,
@@ -726,9 +743,53 @@ tunes:
 | `OSC3` read, `ENV3` read | 264, 238 |
 | a register written more than four times a call (samples): the frequency 331, a control 133, the volume 68 | |
 
-Owed: steps 2 and 3. Known from the scan and not fixed: the
-converter folds a second chip's writes onto the first (482 tunes
-write there in `play`).
+**The check is built** (2026-11-28), `cargo sid-check` over
+`tools/sidref/sidref.cpp` and `sidc::calls`; what the library gives
+and how the calls are matched is in `agents/collection.md`. Two
+things of the library cost the time: `play` runs events, not cycles,
+so the time is counted from the lite chip's samples (20.5 cycles
+each on a PAL machine, exactly), and `getCia1TimerA` is not the
+tune's count, so the tempo is not read from it.
+
+Over 470 tunes of the collection, some forty of each of a dozen
+features, 30 s each:
+
+| | tunes |
+| --- | --- |
+| the same registers at every call | 261 |
+| the volume alone, 15 in the reference before the tune writes it (a call for most, 33 at the most) | 112 |
+| not held: the reference's changes all over the converter's period | 39 |
+| differ in under a fiftieth of the calls (8 of them in three calls or fewer) | 14 |
+| differ in more | 42 |
+| the same registers in the same order at other calls | 2 |
+
+What stands behind them, read against the index:
+
+- **The volume at the start.** The reference's machine starts with
+  the volume at 15, the converter's chip at nought. Nothing to the
+  ear where the tune writes it in its first calls; a tune that never
+  does (Death Trap 64) is silent on the clock.
+- **Not held, 39:** 16 write the timer while they play, so the
+  converter's tempo, taken once after the init routine, is not
+  theirs; the rest are mostly tunes of several calls a screen.
+- **Differ in many calls, 42:** 7 read voice 3's oscillator or
+  envelope, which is nought here (a random number or a slow wave for
+  a pulse width, a pitch); 3 read the CIA's timer (Mayhem: the
+  filter's cutoff from it); 6 write a second chip; 17 ask nothing of
+  the machine that the scan counts, 15 of them tunes of several
+  calls a screen (the Music Shop's tunes at 275 calls a second: a
+  slide of 4 a call here is 4 and 5 by turns there). Why is not
+  found yet.
+
+Owed: the fixes, in the order the user chooses, each a test; step 3.
+Candidates the two tools name: the volume at 15 from the start;
+voice 3's oscillator and envelope read from a model of the chip
+within the converter; the CIA's timer as it counts, and its count
+written during play as a tempo that changes (2400 tunes of the
+index); the tunes of several calls a screen that ask nothing and
+differ; a second chip's writes folded onto the first (482 tunes).
+The check itself has no test (an example over a library the CI has
+not got); `sidc::calls` has one.
 
 ## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard
 

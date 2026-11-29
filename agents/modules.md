@@ -528,6 +528,9 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   with a probe on it and names what it used, for `cargo sid-scan`'s
   index of a collection (`agents/collection.md`); the converter runs
   with no probe.
+- `sidc::calls` is the registers after each call, as the converter
+  runs the tune, for `cargo sid-check` against libsidplayfp
+  (`agents/collection.md`).
 
 **`core/src/ay.rs`**: the AY-3-8910 (and YM2149), pure.
 
