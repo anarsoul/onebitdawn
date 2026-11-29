@@ -503,6 +503,10 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   register writes of each frame, then a byte for the frames to the
   next, with a loop offset in the header. `SID2` is the same with
   references in it to writes and waits it has had before (`refs`).
+  A frame's writes come at one instant; a write to a voice's
+  control or envelope register is taken to be `BETWEEN` cycles
+  after the one before, the envelope moved by them, so that a slow
+  rate made fast after the gate delays the note as on the chip.
   A tune for two chips (the header's `TWO`) has the second chip's
   writes among them at `SECOND` more; the tune runs the second
   `Chip` beside the first, each by runs, and halves their sum before

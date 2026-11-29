@@ -993,6 +993,24 @@ cutoffs under 64 with the resonance at its top, an 8580's within
 1.3 dB from 16 up. A 6581's there is 16 dB under the reference at
 2 kHz: not looked into.
 
+A second (2026-11-29), from the same tune, whose drums were heard as
+noise: a record has a frame's writes at one instant, and the chip
+took them so. The tune opens a drum's gate with the attack at its
+slowest and makes it the fastest in the next write, 40 cycles on:
+the rate counter is past the new period and the envelope waits
+33 ms for it to go round, which leaves 8 ms of the noise that starts
+the drum; the clock played all 20 at full level. The chip now takes
+a write to a voice's control or envelope register to come 12 cycles
+after the one before (`BETWEEN`), the envelope moved by them, so the
+order of a frame's writes does what it does on a C64. The noise is
+then where the reference has it, and the tune's bands over 20 ms
+windows are 2 to 4 dB from the reference's on average where they
+were 3 to 7. `cargo sid-chip` gives the reference its writes of one
+instant the same cycles apart; its envelope cases are as they were.
+The cycles are a guess at a routine's (two instructions); the
+record has not the real ones, and a frame with many such writes has
+its envelopes that many dozen cycles ahead.
+
 What is left, and why:
 
 - The clock's steps. A waveform's edge lands on a step of a

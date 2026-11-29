@@ -133,8 +133,11 @@ from `http://<ip>/update`; its settings survive the update.
   or three waveforms at once sounds as each chip makes it, by tables
   made with badline's model of real chips: a 6581's are much quieter
   than the AND of the waveforms the clock had. And noise chosen with
-  another waveform falls silent until the test bit starts it again. A converted tune is the same clip as before; it
-  is the clock that plays it differently.
+  another waveform falls silent until the test bit starts it again.
+  A note whose gate is opened under a slow attack that the tune's
+  next write makes a fast one starts 33 ms late, as on the chip:
+  tunes shape their drums with that. A converted tune is the same
+  clip as before; it is the clock that plays it differently.
 - A Commodore 64 tune takes half of the processor's time it took,
   or a little over: 13 % for 26 at 16 000 samples a second, 18 for
   31 at 31 250. The sound is the same, sample for sample.

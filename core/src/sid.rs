@@ -620,6 +620,9 @@ impl Chip {
         match register {
             0..21 => {
                 let v = &mut self.voice[register as usize / 7];
+                if register % 7 >= 4 {
+                    v.envelope(BETWEEN);
+                }
                 match register % 7 {
                     0 => v.freq = v.freq & 0xFF00 | value as u16,
                     1 => v.freq = v.freq & 0x00FF | (value as u16) << 8,
@@ -1505,6 +1508,26 @@ mod tests {
         c.write(4, PULSE);
         c.write(6, 0x00);
         run(&mut c, (FRAME as u64 * 2 * MIX_HZ as u64 / PAL as u64) as usize);
+        c.write(4, PULSE | GATE);
+        assert!(ms_until(&mut c, |e| e > 0) < 0.1);
+        // And one that opens the gate with the attack still at its
+        // slowest and makes it the fastest in its next write, in one
+        // frame: the writes are cycles apart in the routine
+        // (`BETWEEN`), so the counter is past the new period and the
+        // note is a time round the counter late.
+        c.write(4, PULSE);
+        c.write(5, 0xF0);
+        run(&mut c, (FRAME as u64 * 2 * MIX_HZ as u64 / PAL as u64) as usize);
+        assert_eq!(c.voice[0].env, 0);
+        c.write(4, PULSE | GATE);
+        c.write(5, 0x00);
+        let late = ms_until(&mut c, |e| e > 0);
+        assert!((32.0..33.5).contains(&late), "{late}");
+        // The attack made fast before the gate is on time.
+        c.write(4, PULSE);
+        c.write(5, 0xF0);
+        run(&mut c, (FRAME as u64 * 2 * MIX_HZ as u64 / PAL as u64) as usize);
+        c.write(5, 0x00);
         c.write(4, PULSE | GATE);
         assert!(ms_until(&mut c, |e| e > 0) < 0.1);
     }

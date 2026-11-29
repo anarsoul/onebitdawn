@@ -287,9 +287,21 @@ fn reference() -> Result<PathBuf, String> {
 fn theirs(program: &Path, case: &Case, new_model: bool, rate: u32) -> Result<Vec<f64>, String> {
     let mut writes = case.writes.clone();
     writes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Writes at one instant are a routine's, some cycles apart: the
+    // clock's chip takes a write to a voice's control or envelope
+    // register to come `BETWEEN` cycles after the one before
+    // (`sid::Chip::write`), so the reference gets them so.
+    const BETWEEN: u64 = 12;
     let mut text = String::new();
+    let (mut last, mut later) = (f64::NAN, 0);
     for (at, register, value) in writes {
-        text += &format!("{} {register} {value}\n", (at * CLOCK as f64).round() as u64);
+        if at != last {
+            (last, later) = (at, 0);
+        }
+        if register < 21 && register % 7 >= 4 {
+            later += BETWEEN;
+        }
+        text += &format!("{} {register} {value}\n", (at * CLOCK as f64).round() as u64 + later);
     }
     text += &format!("{} end\n", (case.seconds * CLOCK as f64).round() as u64);
     let mut child = Command::new(program).args([if new_model { "8580" } else { "6581" }, &CLOCK.to_string(), &rate.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("{}: {e}", program.display()))?;
