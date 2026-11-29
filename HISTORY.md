@@ -4146,3 +4146,55 @@ image stayed. The board has no panel, so the picture coming back was
 not seen.
 
 Owed: nothing.
+
+## The high-pass section's precision — 2026-11-29, on `next`; verified
+
+Rounding the section's output to the nearest (above, under the SID
+chip) took the mean of what is rounded off away and left its causes,
+all three the Q14 of a low corner, where 1 + a1 + a2 is a few counts
+(7 at 100 Hz and 31 250 samples a second, 15 at 150 Hz, 57 at
+300 Hz):
+
+1. b0, b1 and b2 were rounded each by itself and their sum came out
+   at ±1 (+1 at 100 Hz, -1 at 150 Hz, 0 at 300 Hz), which is zeros
+   off 0 Hz: the 100 Hz section passed a constant at -17 dB, had a
+   notch at 40 Hz and was 5 dB short of its design at 60 Hz, 1.5 at
+   100 Hz. The maker rounds b0 and b2 and makes b1 what brings the
+   sum to nought; the section is then the design within 0.5 dB.
+2. The poles move: by 30 % in corner and in Q at 30 Hz, 10 to 13 %
+   at 50 and 60 Hz, 3.5 % at 100 Hz, 1.4 % at 150 Hz. The maker
+   works both back from a1 and a2 as rounded and refuses a section
+   further than a tenth from what was asked, naming the next corner
+   it can make; the fixed 30 Hz is gone. a1 and a2 are rounded to
+   the nearest where that is within a twentieth, so the corners
+   there were clips of keep their coefficients, else the best of
+   the four ways up and down is taken: everything from 51 Hz up at
+   31 250 (77 Hz with the nearest alone), from 26 Hz at 16 000.
+3. What the output's rounding drops went round the feedback at the
+   gain of 16 384 over those counts: 63 of 32 768 RMS of noise under
+   the corner at 100 Hz, and silence after sound stayed at a
+   constant (1105 at 100 Hz, 121 at 300 Hz, by a simulation). The
+   player feeds the fraction dropped back by a1 and a2, two
+   multiplies of 32 bits a pass: the section is within a count of
+   its coefficients in floating point, and silence is nought. 76
+   bytes of `.rwtext`, 110 of flash.
+
+A first-order blocker with a power-of-two leak was not needed.
+
+What changes: a clip at 100 Hz (a speaker's module, a PT3 tune on
+either output) has a count less in its b1 and the bass it was meant
+to have, so its mix peaks some 5 to 8 % higher and a knee fitted
+follows (Keygen 81 for 77; the two piano tunes as they were); a
+firmware before this plays it with that bass too, and its own
+rounding. A buzzer's module clips (300 Hz) are the same bytes, and
+of `clips/` only Synchronization changed, by that byte. Every clip
+is played a little differently by this firmware: no constant, no
+hum.
+
+Heard on white-clock by the user, 2026-11-29, over the air: the
+amplifier's default pack made again on the speaker, and the buzzer's
+default pack on the buzzer, both good.
+
+Owed: the chip's time for a tune with the two multiplies (not
+measured, some ten instructions a sample); the packs of the next
+release are made by its maker.

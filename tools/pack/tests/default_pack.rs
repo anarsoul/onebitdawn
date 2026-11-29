@@ -759,17 +759,17 @@ fn the_knee_fitted_counts_the_drive() {
         knees.push(clip.data[29]);
     }
     // Under 127 nothing is flat at any knee; over it the knee goes up by the drive.
-    assert_eq!(knees, [1, 97, 98, 122, 194]);
+    assert_eq!(knees, [1, 105, 106, 133, 211]);
     // A budget, with the drive at its most: the count is the player's.
     let clip = made("mods/Orion-Nero6.3.0.2.xm:name=keygen,knee=auto,drive=255", Output::Speaker);
     assert_eq!(flat(&clip), said(&clip), "{}", clip.notes[0]);
     // 57.6 s of it at 60 a minute.
     assert!(said(&clip) <= 57, "{}", clip.notes[0]);
     // Where the knee would be over 255 the note says the budget is not kept.
-    // (the chip Mountain King's mix peaks at 145, which that drive
-    // has at 290).
+    // (the chip Mountain King's mix peaks at 149, which that drive
+    // has at 298).
     let clip = made("mods/grieg-mountain-king-chip.xm:knee=auto,tops=0,drive=255", Output::Speaker);
-    assert_eq!((clip.data[29], flat(&clip), said(&clip)), (255, 11, 11), "{}", clip.notes[0]);
+    assert_eq!((clip.data[29], flat(&clip), said(&clip)), (255, 19, 19), "{}", clip.notes[0]);
     assert!(clip.notes[0].contains("which no knee keeps to at this drive"), "{}", clip.notes[0]);
 }
 
@@ -798,13 +798,13 @@ fn the_knee_fitted_is_what_the_ear_chose() {
     };
     let keygen = "mods/Orion-Nero6.3.0.2.xm:name=keygen";
     let knees: Vec<u8> = Limiter::ALL.iter().map(|&(limiter, _)| chosen(keygen, Output::Speaker, limiter)[29]).collect();
-    assert_eq!(knees, [0, 51, 61, 77]);
+    assert_eq!(knees, [0, 53, 63, 81]);
     // The maker's own default is the cleanest.
-    assert_eq!(chosen(keygen, Output::Speaker, Limiter::default())[29], 77);
+    assert_eq!(chosen(keygen, Output::Speaker, Limiter::default())[29], 81);
     assert!(chosen(keygen, Output::Speaker, Limiter::Cleaner) == made(&format!("{keygen},knee=auto,tops=600"), Output::Speaker).data);
     assert!(chosen(keygen, Output::Buzzer, Limiter::Cleanest) == made(keygen, Output::Buzzer).data);
     assert_eq!(chosen(&format!("{keygen},knee=12"), Output::Speaker, Limiter::Cleanest)[29], 12);
-    assert_eq!(chosen(&format!("{keygen},tops=3000"), Output::Speaker, Limiter::Cleanest)[29], 42);
+    assert_eq!(chosen(&format!("{keygen},tops=3000"), Output::Speaker, Limiter::Cleanest)[29], 45);
     // A PT3 module's knee is one of fifteen steps, and fitted it comes
     // with the player's own drive unless the options give one.
     let sync = "mods/nq-synchronization.pt3:restart,name=synchronization";

@@ -145,12 +145,21 @@ from `http://<ip>/update`; its settings survive the update.
   was 150 Hz, twice): no difference on the clock's speakers, and the
   bass was missing through anything better. `highpass=150,passes=2`
   is the old one.
-- A clip's high-pass rounds to the nearest and not downwards: a
+- A clip's high-pass is the filter it was meant to be. The clock
+  rounded its arithmetic downwards and lost what it rounded off: a
   tune had a small constant offset on it (a hundredth of the scale
-  at 100 Hz, more under it), which is gone. The pack maker refuses a
-  high-pass under 30 Hz (`highpass=20`): the filter has not the
-  precision for one, and such a clip was a constant with little
-  sound left on it. `passes=0` is no high-pass.
+  at 100 Hz, more under it), a faint hum under the filter's corner,
+  and a constant left where the sound stopped. And the pack maker's
+  100 Hz filter, a speaker's default for a tracker module and a
+  ZX Spectrum tune, was 5 dB short at 60 Hz and let a constant
+  through: its coefficients were rounded each by itself. A clip made
+  now has 5 dB more at 60 Hz and 1.5 at 100 Hz there, as asked for
+  all along, and a knee fitted is some 8 % higher for it; a buzzer's
+  module clips are the same bytes. The pack maker refuses a
+  high-pass the filter has not the precision for (under 50 Hz or so
+  at 31 250 samples a second; `highpass=20` was a constant with
+  little sound left on it) and names the next it can make.
+  `passes=0` is no high-pass.
 - A Commodore 64 tune takes half of the processor's time it took,
   or a little over: 13 % for 26 at 16 000 samples a second, 18 for
   31 at 31 250. The sound is the same, sample for sample.

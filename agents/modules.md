@@ -668,8 +668,12 @@ the gain is a multiply by 2^32 over it (`divide`, exact by its
 remainder), prepared again only when the gain is another, one
 division of 32 bits then; a gain of `SMALL` or more takes the
 division of 64 bits (`slow`). The high-pass multiplies two `i32`
-into an `i64`, with `wild` for an output no `i32` holds. Both are
-the arithmetic there was, to the sample (the `shape` tests).
+into an `i64`, with `wild` for an output no `i32` holds; its output
+is rounded to the nearest and what that drops goes into the feedback
+all the same (`rest`), so the section is its coefficients in
+floating point to within a count, and nought after sound (the
+`shape` tests, which hold the division to the one there was as
+well).
 
 ## Sensors
 

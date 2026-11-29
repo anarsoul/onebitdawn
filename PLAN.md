@@ -1281,6 +1281,9 @@ condensed and the built sections moved there):
   2026-11-18 ended with.
 - **n1k-o's "lerka" the default pack's third clip, "Lera"** — the
   buzzer's pack heard on a clock.
+- **The high-pass section's precision** — the chip's time for a tune
+  with the two multiplies a pass; the next release's packs made by
+  its maker.
 
 ## Review backlog
 
@@ -1419,20 +1422,6 @@ Nits:
   AP+STA, which `ap_task` does for the scan. Checked 2026-11-17: the
   800 KB half of the item no longer holds (the image is nearly
   900 KB).
-
-### Found with the 16-bit samples (2026-11-20), in the shaper's high-pass
-
-From "Samples of 16 bits in a module" in `HISTORY.md`; both in
-`core/src/shape.rs`, neither heard.
-
-- **A speaker's module clip carries a constant offset.** About -580
-  of 32512 (1.8 % of full scale): the section's `>> 14` rounds down
-  and the feedback's gain at 0 Hz is about 2500 for 100 Hz at 31 250
-  (a ninth of that at the buzzer's 300 Hz). Fix: round the shift, or
-  carry the remainder.
-- **`highpass=20` gives a clip stuck at full scale.** The Q14
-  coefficients cannot hold a corner that low. Fix: refuse it in the
-  pack maker, or wider coefficients.
 
 ### Found with the key-generator collection (2026-11-26)
 

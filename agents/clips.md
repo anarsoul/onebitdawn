@@ -296,9 +296,16 @@ has must come out the same.
   the user's ear on white-clock's amplifier and on a speaker on the
   buzzer's transistor, 2026-11-29, none, 100 Hz once and 150 Hz twice
   are the same there, and in headphones either takes the bass.
-  `highpass=` alone is that corner once. No kind's corner is under
-  30 Hz (`shape::LOWEST`): the player's section in Q14 has not the
-  precision, and the maker refuses it. (Until then 150 Hz twice,
+  `highpass=` alone is that corner once. No kind's corner is one
+  the player's section in Q14 has not the precision for: the maker
+  (`shape::section`) works the corner and the Q back from the
+  coefficients as rounded and refuses a section further than a tenth
+  (`shape::TOLERANCE`) from what was asked, which is under 50 Hz or
+  so at 31 250 samples a second and under 26 Hz at 16 000, naming
+  the next corner it can make. Its b1 is not rounded but what brings
+  b0 + b1 + b2 to nought, the zeros at 0 Hz exactly; a1 and a2 are
+  rounded to the nearest where that is within a twentieth (every
+  corner a default has), else the best of the four ways. (Until then 150 Hz twice,
   chosen 2026-11-19 with a chip whose filters were too low.) A
   module's limiter with `release=10` was heard as clipping. `limiter`
   asks for the limiter all the same.

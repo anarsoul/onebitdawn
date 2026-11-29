@@ -43,31 +43,47 @@ impl Biquad {
     /// the chip where two `i64` are four: the coefficients are
     /// `i16`s, and the output is an `i32` unless the filter has run
     /// away, which `wild` is for.
+    ///
+    /// The output is rounded to the nearest, and what the rounding
+    /// drops goes into the feedback all the same (`rest`): the
+    /// feedback's gain is 16384 over 16384 + a1 + a2, some thousands
+    /// for a corner of 100 Hz, and fed the rounded output alone the
+    /// section holds a constant where there is silence and hums under
+    /// its corner by some tens of counts.
     #[inline(always)]
     fn run(&mut self, k: &[i32; 5], x: i32) -> i32 {
         let wide = |a: i32, b: i32| a as i64 * b as i64;
-        // To the nearest: rounded always downwards, the half a count
-        // lost a sample is a constant, and a corner of some tens of
-        // Hz makes it some hundreds of times as large.
-        let whole = (wide(k[0], x) + self.z1 + (1 << 13)) >> 14;
+        let full = wide(k[0], x) + self.z1;
+        let whole = (full + (1 << 13)) >> 14;
         let y = whole as i32;
         if y as i64 != whole {
-            return self.wild(k, x, whole);
+            return self.wild(k, x, full);
         }
-        self.z1 = wide(k[1], x) - wide(k[3], y) + self.z2;
-        self.z2 = wide(k[2], x) - wide(k[4], y);
+        // What is dropped, -8192 to 8191: the low words have it.
+        let dropped = (full as i32).wrapping_sub(y << 14);
+        self.z1 = wide(k[1], x) - wide(k[3], y) - rest(k[3], dropped) as i64 + self.z2;
+        self.z2 = wide(k[2], x) - wide(k[4], y) - rest(k[4], dropped) as i64;
         y
     }
 
     /// The same with an output no `i32` holds, in full, as every
-    /// sample was.
+    /// sample was; `full` is the output before its rounding.
     #[cold]
     #[inline(never)]
-    fn wild(&mut self, k: &[i32; 5], x: i32, y: i64) -> i32 {
-        self.z1 = k[1] as i64 * x as i64 - k[3] as i64 * y + self.z2;
-        self.z2 = k[2] as i64 * x as i64 - k[4] as i64 * y;
+    fn wild(&mut self, k: &[i32; 5], x: i32, full: i64) -> i32 {
+        let y = (full + (1 << 13)) >> 14;
+        let dropped = (full - (y << 14)) as i32;
+        self.z1 = k[1] as i64 * x as i64 - k[3] as i64 * y - rest(k[3], dropped) as i64 + self.z2;
+        self.z2 = k[2] as i64 * x as i64 - k[4] as i64 * y - rest(k[4], dropped) as i64;
         y as i32
     }
+}
+
+/// A coefficient's share of what the output's rounding dropped, in
+/// the states' Q14: an `i16` by 14 bits, one multiply of 32 bits.
+#[inline(always)]
+fn rest(k: i32, dropped: i32) -> i32 {
+    (k * dropped + (1 << 13)) >> 14
 }
 
 /// The high-pass and the limiter of one tune being played.
@@ -272,5 +288,62 @@ mod tests {
             }
             assert!(over > 5000 && over < 55_000, "{over}");
         }
+    }
+
+    /// A second-order Butterworth high-pass in Q14, as the pack maker
+    /// rounds it: b1 is what brings the three to nought.
+    fn butterworth(corner: f64, rate: f64) -> [i16; 5] {
+        let w = 2.0 * core::f64::consts::PI * corner / rate;
+        let (alpha, c) = (w.sin() / 2f64.sqrt(), w.cos());
+        let q = |k: f64| (k / (1.0 + alpha) * 16384.0).round() as i32;
+        let b = q((1.0 + c) / 2.0);
+        [b, -2 * b, b, q(-2.0 * c), q(1.0 - alpha)].map(|k| k as i16)
+    }
+
+    #[test]
+    fn the_section_is_its_coefficients_to_a_count_and_silent_after_sound() {
+        // A bass, a tone, a kick and a constant, then silence: the
+        // section against the same coefficients in floating point.
+        // The output's rounding is half a count; the rest is what
+        // the feedback has of it, which was 60 counts RMS at 100 Hz
+        // and a constant of a thousand in the silence.
+        for (corner, rate) in [(50.0, 31250.0), (100.0, 31250.0), (150.0, 31250.0), (300.0, 31250.0), (900.0, 31250.0), (30.0, 16000.0), (300.0, 16000.0), (900.0, 8000.0)] {
+            let k = butterworth(corner, rate);
+            let mut section = Biquad::default();
+            let (mut z1, mut z2) = (0f64, 0f64);
+            let f = k.map(|k| k as f64 / 16384.0);
+            let sound = rate as usize * 2;
+            let mut last = 0;
+            for i in 0..sound * 2 {
+                let t = i as f64 / rate;
+                let turn = 2.0 * core::f64::consts::PI * t;
+                let x = if i < sound { (9000.0 * (220.0 * turn).sin() + 5000.0 * (1000.0 * turn + 1.0).sin() + 8000.0 * (60.0 * turn).sin() * (-(t * 4.0).fract() * 6.0).exp() + 700.0) as i32 } else { 0 };
+                let y = section.run(&k.map(|k| k as i32), x);
+                let want = f[0] * x as f64 + z1;
+                z1 = f[1] * x as f64 - f[3] * want + z2;
+                z2 = f[2] * x as f64 - f[4] * want;
+                assert!((y as f64 - want).abs() < 1.0, "{corner} Hz at {rate}, sample {i}: {y} for {want}");
+                last = y;
+            }
+            assert_eq!(last, 0, "{corner} Hz at {rate}");
+        }
+    }
+
+    #[test]
+    fn a_section_run_away_is_the_same_arithmetic() {
+        // An output past an `i32` takes `wild`: the states after it
+        // are those of the sums in 128 bits.
+        let k = [16000, -32000, 16000, -32700, 16320];
+        let mut section = Biquad { z1: 1 << 50, z2: -(1 << 40) + 12345 };
+        let (z1, z2) = (section.z1 as i128, section.z2 as i128);
+        let x = 2_000_000_000;
+        let full = k[0] as i128 * x as i128 + z1;
+        let y = (full + 8192) >> 14;
+        assert!(y > i32::MAX as i128);
+        assert_eq!(section.run(&k, x), y as i32);
+        let fed = |a: i32| (a as i128 * full + 8192) >> 14;
+        // The whole and the dropped part are rounded apart, so a count of Q14 either way.
+        assert!((section.z1 as i128 - (k[1] as i128 * x as i128 - fed(k[3]) + z2)).abs() <= 1);
+        assert!((section.z2 as i128 - (k[2] as i128 * x as i128 - fed(k[4]))).abs() <= 1);
     }
 }
