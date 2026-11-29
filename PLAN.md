@@ -1066,6 +1066,53 @@ processor before; the host's is 5 % more a sample on average and up
 to a quarter more for a tune of combined waveforms, with 6 KB more
 flash and the stack as it was).
 
+## The 6581's filter opened by the signal — built 2026-11-29; heard in the page's player, not on a clock
+
+Found with the pulse through the low-pass at the register's bottom:
+the reference's 6581 filter is not one curve. Its cutoff rises with
+the level of what is in it, the chip's distortion: at a register of
+0x100 a triangle at a fifteenth of full level finds the corner at
+240 Hz whatever the resonance (as it does anywhere under 0x100), one
+at full level at 480 Hz with no resonance and a flat band to 1700 Hz
+and a cliff with it at its top. The clock's filter is linear, its
+table the full level's with no resonance, so a loud voice through a
+resonant low-pass was 15 to 30 dB short over 1 kHz. An 8580's is
+linear in the reference too.
+
+Tried and not taken: a loop whose coefficient goes with the signal
+in each integrator, fitted on the host to the reference's gain for a
+triangle at three levels (1080 figures). An exponential of the
+signal, and a constant conductance with a transistor's beside it,
+came within a decibel over 0x280 and at the very bottom and 3 to
+5 dB out between, where the cliff is; the transistor's own equations
+would do it, at two or four table reads a step, and are the
+reference's model (GPL) as far as its structure goes. The user chose
+the cheap way first.
+
+Built: the loop stays linear and is given a loud voice's cutoff.
+The table's third and fourth values are a quarter up, and the cutoff
+is more with the resonance, by a table over the register (twice at
+0x100 and 0x180, nothing from 0x380) times the resonance's square.
+It costs nothing a sample. Held to the reference's octave bands for
+a pulse and a sawtooth at 55 and 220 Hz at full level through the
+low-pass, seven cutoffs by four resonances: 2.9 dB out on average
+where it was 4.9, 4.2 over 640 Hz where it was 7.9, no cutoff and
+resonance worse than it was. The same fitted to the triangle alone
+(a sharper corner, a Q to 3.2) was worse for a voice at the bottom
+and lifted noise 4 dB too far, and was not taken.
+
+What it costs: noise through the low-pass with the resonance at its
+top has its corner at twice the reference's at the bottom of the
+register (1040 Hz for 470; it was 730), a quiet voice is opened as a
+loud one, and what the reference adds over the cliff (10 to 18 dB
+short still over 1.3 kHz for a pulse at 0x080 to 0x100) no linear
+loop makes.
+
+Heard 2026-11-29 in the pack page's player, in headphones:
+Lightforce (a 6581, the low-pass with the resonance at its top, the
+cutoff register from 0x030 to 0x270) against Audacious playing the
+file, no difference to the user's ear. Owed: the same on a clock.
+
 ## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard
 
 A SID tune's sample was asked for by itself, as a PT3's had been,

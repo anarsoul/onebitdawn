@@ -526,7 +526,10 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   8580's by its cutoff curve, its resonance (`DAMPING_*`; a 6581's Q
   is a half at none, with the coefficient held where the loop is
   stable, `W0_MAX_6581`) and what it makes of its input
-  (`THROUGH_6581`, `HIGH_6581`); then routing and volume. All of it
+  (`THROUGH_6581`, `HIGH_6581`), and a 6581's cutoff is more with
+  the resonance (`OPENS_6581`: the reference's opens with the level
+  of what is in it, and the loop here, linear, has a loud voice's);
+  then routing and volume. All of it
   is held to reSIDfp by `cargo sid-chip` (`agents/collection.md`),
   through `Probe`, the chip alone (the `dump` feature).
 - It is stepped 64 000 times a second (32 000 if the clip's header

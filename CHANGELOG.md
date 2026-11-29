@@ -134,6 +134,9 @@ from `http://<ip>/update`; its settings survive the update.
   made with badline's model of real chips: a 6581's are much quieter
   than the AND of the waveforms the clock had. And noise chosen with
   another waveform falls silent until the test bit starts it again.
+  A 6581's filter opens with the resonance, as that chip's does
+  under a loud voice: a resonant bass has its upper harmonics, which
+  were 15 to 30 dB short.
   A note whose gate is opened under a slow attack that the tune's
   next write makes a fast one starts 33 ms late, as on the chip:
   tunes shape their drums with that. A converted tune is the same

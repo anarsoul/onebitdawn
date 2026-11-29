@@ -129,8 +129,23 @@ const RATE_WRAP: u32 = 0x8000 << 8;
 /// flat at the bottom, steep in the middle. reSIDfp's chip, by its
 /// low-pass's corner as measured (`cargo sid-chip --curve`): with no
 /// resonance the corner is 0.6 of this, the loop's Q being a half.
-/// Real chips differ from one to the next by a factor of two.
-const CUTOFF_6581: [u16; 17] = [480, 515, 545, 1010, 2300, 5300, 8100, 13000, 15000, 17000, 18000, 19000, 20000, 20000, 20000, 20000, 20000];
+/// The third and the fourth are a quarter over what noise finds, for
+/// a voice's sake (`OPENS_6581`). Real chips differ from one to the
+/// next by a factor of two.
+const CUTOFF_6581: [u16; 17] = [480, 515, 700, 1250, 2300, 5300, 8100, 13000, 15000, 17000, 18000, 19000, 20000, 20000, 20000, 20000, 20000];
+/// That chip's filter is not one curve: it opens with the level of
+/// what is in it, the 6581's distortion. A triangle at a fifteenth
+/// of full level finds a corner of 240 Hz anywhere under 0x100, one
+/// at full level 480 Hz at 0x100 with no resonance and a flat band
+/// to 1700 Hz and a cliff with it at its top. The loop here is
+/// linear, so it is given a loud voice's cutoff: this much more with
+/// the resonance at its top, in 256ths, at the same values of the
+/// register, and of that the part for each resonance, in 256ths,
+/// its square. Fitted to the reference's bands for a pulse and a
+/// sawtooth at full level through the low-pass; its noise finds the
+/// corner at half of this at the bottom.
+const OPENS_6581: [u8; 17] = [110, 200, 255, 255, 140, 60, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const OPENS_BY: [u16; 16] = [0, 1, 5, 10, 18, 28, 41, 56, 73, 92, 114, 138, 164, 192, 223, 256];
 /// An 8580's cutoff is a straight line from this to this more at the
 /// register's top, 6.95 Hz a step: reSIDfp's, by where its
 /// resonance's peak is for a sine swept through it. At nought it
@@ -656,8 +671,10 @@ impl Chip {
             CUTOFF_8580_MIN + self.cutoff as u32 * CUTOFF_8580_SPAN / 0x7FF
         } else {
             let (i, part) = (self.cutoff as usize >> 7, self.cutoff as u32 & 0x7F);
-            let (a, b) = (CUTOFF_6581[i] as u32, CUTOFF_6581[i + 1] as u32);
-            (a * (128 - part) + b * part) >> 7
+            let between = |a: u32, b: u32| (a * (128 - part) + b * part) >> 7;
+            let hz = between(CUTOFF_6581[i] as u32, CUTOFF_6581[i + 1] as u32);
+            let opens = between(OPENS_6581[i] as u32, OPENS_6581[i + 1] as u32) * OPENS_BY[(self.res_filt >> 4) as usize] as u32;
+            hz + ((hz * opens) >> 16)
         };
         let most = match (self.new_model, self.res_filt >> 4) {
             (false, r @ 0..4) => W0_MAX_6581[r as usize],
@@ -1563,19 +1580,22 @@ mod tests {
         let (flat, peaked) = (through(true, BAND, 100, 0, at), through(true, BAND, 100, 15, at));
         assert!(flat > 0.5 && peaked > 2.5 * flat, "{flat} {peaked}");
         // The same register value is another cutoff on a 6581: at 256,
-        // a corner of 330 Hz where an 8580 has 1.9 kHz, with a 1.9 kHz
+        // a corner of 420 Hz where an 8580 has 1.9 kHz, with a 1.9 kHz
         // note at it; and a 6581 falls more gently past its corner,
-        // the note being a twentieth there and not the fiftieth a
+        // the note being a twelfth there and not the thirtieth a
         // corner as sharp as an 8580's would leave.
         let note = through(false, LOW, 256, 0, 0x8000);
-        assert!(note < 0.08 && note > 0.035 && through(true, LOW, 256, 0, 0x8000) > 0.6, "{note}");
+        assert!(note < 0.11 && note > 0.06 && through(true, LOW, 256, 0, 0x8000) > 0.6, "{note}");
         // A 6581's filter is quieter than the sound past it, its
         // high-pass more so, and its resonance lifts less.
         let (low, high) = (through(false, LOW, 0x7FF, 0, bass), through(false, HIGH, 0, 0, treble));
         assert!((low - 0.65).abs() < 0.05 && (high - 0.48).abs() < 0.05, "{low} {high}");
-        let at = (1010.0 * (1u32 << 24) as f64 / PAL as f64) as u16;
-        let (flat, peaked) = (through(false, BAND, 384, 0, at), through(false, BAND, 384, 15, at));
-        assert!(peaked > 3.0 * flat && peaked < 4.5 * flat, "{flat} {peaked}");
+        // The resonance at its top opens the filter as well: at 384
+        // the band is at 1250 Hz with none and at twice that with all.
+        let at = |hz: f64| (hz * (1u32 << 24) as f64 / PAL as f64) as u16;
+        let (flat, peaked) = (through(false, BAND, 384, 0, at(1250.0)), through(false, BAND, 384, 15, at(2500.0)));
+        assert!(peaked > 3.0 * flat && peaked < 7.0 * flat, "{flat} {peaked}");
+        assert!(through(false, BAND, 384, 15, at(1250.0)) < 0.5 * peaked);
         // With no mode chosen a filtered voice is gone, and voice 3 can
         // be muted when it is not filtered.
         assert!(through(true, 0, 100, 0, bass) < 0.001);
