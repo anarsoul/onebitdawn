@@ -111,27 +111,38 @@ const RATE_PERIOD: [u16; 16] = [9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 195
 const RATE_WRAP: u32 = 0x8000 << 8;
 
 /// A 6581's cutoff in Hz at every 128th value of the 11-bit register:
-/// flat at the bottom, steep in the middle. A typical chip; they
-/// differ from one to the next by a factor of two.
-const CUTOFF_6581: [u16; 17] = [220, 230, 250, 300, 420, 780, 1600, 3200, 5000, 7200, 9500, 12000, 14500, 16000, 17100, 17700, 18000];
-/// An 8580's cutoff is a straight line to this.
-const CUTOFF_8580_MAX: u32 = 12_500;
+/// flat at the bottom, steep in the middle. reSIDfp's chip, by its
+/// low-pass's corner as measured (`cargo sid-chip --curve`): with no
+/// resonance the corner is 0.6 of this, the loop's Q being a half.
+/// Real chips differ from one to the next by a factor of two.
+const CUTOFF_6581: [u16; 17] = [480, 515, 545, 1010, 2300, 5300, 8100, 13000, 15000, 17000, 18000, 19000, 20000, 20000, 20000, 20000, 20000];
+/// An 8580's cutoff is a straight line from this to this more at the
+/// register's top, measured the same way.
+const CUTOFF_8580_MIN: u32 = 94;
+const CUTOFF_8580_SPAN: u32 = 14_226;
 /// 2π in Q16.
 const TWO_PI: u64 = 411_775;
 /// The filter's coefficient is held to 1 (10 kHz at four steps a
 /// sample, 5 kHz at two): the loop is stable at every resonance under it, and the
 /// output has nothing over 8 kHz anyway.
 const W0_MAX: i32 = 1 << 16;
-/// 1/Q in Q10 for each resonance, Q from 0.707 to 1.707.
-const DAMPING: [i32; 16] = {
-    let mut table = [0; 16];
-    let mut r = 0;
-    while r < 16 {
-        table[r] = 1024 * 15_000 / (10_605 + 1000 * r as i32);
-        r += 1;
-    }
-    table
-};
+/// 1/Q in Q10 for each resonance. An 8580's is 2 to the power of
+/// (4 - r) / 8, Q from 0.707 to 2.6. A 6581's is (15 - r) / 8, a Q
+/// of a half at no resonance, which is why its low-pass falls so
+/// gently past the corner; held at a half at the top, where the
+/// chip's own goes to nought and what holds it is the amplifiers'
+/// limits (reSIDfp's lifts a band 5 to 8 dB there).
+const DAMPING_8580: [i32; 16] = [1448, 1328, 1218, 1117, 1024, 939, 861, 790, 724, 664, 609, 558, 512, 470, 431, 395];
+const DAMPING_6581: [i32; 16] = [1920, 1792, 1664, 1536, 1408, 1280, 1152, 1024, 896, 768, 640, 512, 512, 512, 512, 512];
+/// The most the coefficient may be for a 6581's first resonances:
+/// the loop is stable while the coefficient's square and twice its
+/// product with 1/Q are under 4, and these are 0.97 of that.
+const W0_MAX_6581: [i32; 4] = [55_050, 57_690, 60_500, 63_570];
+/// What a 6581's filter makes of its input, in 256ths: reSIDfp's
+/// passes a band 3.7 dB under the same sound past it, and its
+/// high-pass 6.3 dB under. An 8580's is even.
+const THROUGH_6581: i32 = 167;
+const HIGH_6581: i32 = 190;
 /// Where the integrators are held, far outside what they reach.
 const STATE_MAX: i32 = 1 << 24;
 
@@ -224,11 +235,20 @@ impl Voice {
         before & MSB == 0 && self.acc & MSB != 0
     }
 
-    /// The noise register shifted so many times.
+    /// The noise register shifted so many times. With another
+    /// waveform chosen as well the chip shorts the register's eight
+    /// output bits to that waveform's, and a nought there is written
+    /// back into the register: in a few shifts it is all noughts,
+    /// and gives nothing until the test bit lets go (`set_control`).
     fn shift(&mut self, times: u32) {
+        let mut keep = 0x7F_FFFF;
+        if self.control & NOISE != 0 && self.control & 0x70 != 0 {
+            let other = self.others(0) as u32;
+            keep &= !(((!other & 0x800) << 11) | ((!other & 0x400) << 10) | ((!other & 0x200) << 7) | ((!other & 0x100) << 5) | ((!other & 0x80) << 4) | ((!other & 0x40) << 1) | ((!other & 0x20) >> 1) | ((!other & 0x10) >> 2));
+        }
         for _ in 0..times {
             let bit = (self.noise >> 22 ^ self.noise >> 17) & 1;
-            self.noise = (self.noise << 1 | bit) & 0x7F_FFFF;
+            self.noise = (self.noise << 1 | bit) & keep;
         }
     }
 
@@ -369,7 +389,29 @@ impl Voice {
         if c & 0xF0 == 0 {
             return self.held;
         }
+        self.held = if c & NOISE == 0 {
+            self.others(source)
+        } else if c & 0x70 != 0 {
+            // With another waveform the output is pulled to nought,
+            // and the register with it (`shift`).
+            0
+        } else {
+            let n = self.noise;
+            ((n >> 11 & 0x800) | (n >> 10 & 0x400) | (n >> 7 & 0x200) | (n >> 5 & 0x100) | (n >> 4 & 0x80) | (n >> 1 & 0x40) | (n << 1 & 0x20) | (n << 2 & 0x10)) as u16
+        };
+        self.held
+    }
+
+    /// What the triangle, the sawtooth and the pulse give, those of
+    /// them that are chosen: 12 bits, a combination the AND of its
+    /// parts.
+    #[inline(always)]
+    fn others(&self, source: u32) -> u16 {
+        let c = self.control;
         let top = (self.acc >> 20) as u16;
+        if c & PULSE != 0 && c & TEST == 0 && top < self.pw {
+            return 0;
+        }
         let mut out = 0xFFF;
         if c & TRIANGLE != 0 {
             let fold = if c & RING != 0 { self.acc ^ source } else { self.acc };
@@ -379,15 +421,6 @@ impl Voice {
         if c & SAWTOOTH != 0 {
             out &= top;
         }
-        if c & PULSE != 0 && c & TEST == 0 && top < self.pw {
-            out = 0;
-        }
-        if c & NOISE != 0 {
-            // With another waveform the register is pulled to nought.
-            let n = self.noise;
-            out = if c & 0x70 != 0 { 0 } else { ((n >> 11 & 0x800) | (n >> 10 & 0x400) | (n >> 7 & 0x200) | (n >> 5 & 0x100) | (n >> 4 & 0x80) | (n >> 1 & 0x40) | (n << 1 & 0x20) | (n << 2 & 0x10)) as u16 };
-        }
-        self.held = out;
         out
     }
 
@@ -450,6 +483,12 @@ impl Voice {
     }
 
     fn set_control(&mut self, value: u8) {
+        // The test bit let go: the register takes one shift, with
+        // the opposite of its bit 17 coming in, which is what starts
+        // one of all noughts again.
+        if self.control & TEST != 0 && value & TEST == 0 {
+            self.noise = (self.noise << 1 | (!self.noise >> 17 & 1)) & 0x7F_FFFF;
+        }
         if value & GATE != 0 && self.control & GATE == 0 {
             self.phase = Phase::Attack;
             self.hold_zero = false;
@@ -473,6 +512,11 @@ struct Chip {
     w0: i32,
     band: i32,
     low: i32,
+    /// The resonance as the loop's 1/Q, Q10, and what the filter
+    /// makes of its input and of its high-pass, in 256ths.
+    damping: i32,
+    through: i32,
+    high: i32,
     new_model: bool,
     /// What an accumulator gains a step for a frequency of 1, in
     /// 256ths, and the clock cycles an output sample, in 256ths.
@@ -499,6 +543,9 @@ impl Chip {
             w0: 0,
             band: 0,
             low: 0,
+            damping: if new_model { DAMPING_8580[0] } else { DAMPING_6581[0] },
+            through: if new_model { 256 } else { THROUGH_6581 },
+            high: if new_model { 256 } else { HIGH_6581 },
             new_model,
             phase_step: ((clock_hz as u64) << 16) / mix_hz as u64,
             cycles: (((clock_hz as u64) << 8) / rate as u64) as u32,
@@ -528,27 +575,34 @@ impl Chip {
             }
             21 => self.cutoff = self.cutoff & 0x7F8 | value as u16 & 7,
             22 => self.cutoff = self.cutoff & 7 | (value as u16) << 3,
-            23 => self.res_filt = value,
+            23 => {
+                self.res_filt = value;
+                self.damping = if self.new_model { DAMPING_8580 } else { DAMPING_6581 }[(value >> 4) as usize];
+            }
             24 => {
                 self.mode_vol = value;
                 self.volume = (value & 0xF) as i32 * 4096 / 15;
             }
             _ => {}
         }
-        if matches!(register, 21 | 22) {
+        if matches!(register, 21..=23) {
             self.set_cutoff();
         }
     }
 
     fn set_cutoff(&mut self) {
         let hz = if self.new_model {
-            self.cutoff as u32 * CUTOFF_8580_MAX / 0x7FF
+            CUTOFF_8580_MIN + self.cutoff as u32 * CUTOFF_8580_SPAN / 0x7FF
         } else {
             let (i, part) = (self.cutoff as usize >> 7, self.cutoff as u32 & 0x7F);
             let (a, b) = (CUTOFF_6581[i] as u32, CUTOFF_6581[i + 1] as u32);
             (a * (128 - part) + b * part) >> 7
         };
-        self.w0 = ((hz as u64 * TWO_PI / self.mix_hz as u64) as i32).min(W0_MAX);
+        let most = match (self.new_model, self.res_filt >> 4) {
+            (false, r @ 0..4) => W0_MAX_6581[r as usize],
+            _ => W0_MAX,
+        };
+        self.w0 = ((hz as u64 * TWO_PI / self.mix_hz as u64) as i32).min(most);
     }
 
     /// One step: the chip's output, 32640 for one voice at full level
@@ -589,8 +643,8 @@ impl Chip {
     #[inline(always)]
     fn output(&mut self, filtered: i32, direct: i32) -> i32 {
         // The filter, which turns its input over as the chip's does.
-        let damping = DAMPING[(self.res_filt >> 4) as usize] as i64;
-        let high = ((self.band as i64 * damping) >> 10) as i32 - self.low - filtered;
+        let damping = self.damping as i64;
+        let high = ((self.band as i64 * damping) >> 10) as i32 - self.low - ((filtered * self.through) >> 8);
         self.band = (self.band - ((self.w0 as i64 * high as i64) >> 16) as i32).clamp(-STATE_MAX, STATE_MAX);
         self.low = (self.low - ((self.w0 as i64 * self.band as i64) >> 16) as i32).clamp(-STATE_MAX, STATE_MAX);
         let mut out = direct;
@@ -601,7 +655,7 @@ impl Chip {
             out += self.band;
         }
         if self.mode_vol & 0x40 != 0 {
-            out += high;
+            out += (high * self.high) >> 8;
         }
         // Held to where the multiplication fits; the limiter is next.
         (out.clamp(-(1 << 19), 1 << 19) * self.volume) >> 12
@@ -670,13 +724,14 @@ impl Chip {
             return;
         }
         // `output`, with what a run does not change looked up once.
-        let (damping, w0) = (DAMPING[(self.res_filt >> 4) as usize] as i64, self.w0 as i64);
+        let (damping, w0) = (self.damping as i64, self.w0 as i64);
+        let (through, high_gain) = (self.through, self.high);
         let (lows, bands, highs) = (self.mode_vol & 0x10 != 0, self.mode_vol & 0x20 != 0, self.mode_vol & 0x40 != 0);
         let (mut band, mut low) = (self.band, self.low);
         for ((out, direct), filtered) in out.iter_mut().zip(direct).zip(filtered) {
             let mut sum = 0;
             for (&direct, &filtered) in direct.iter().zip(filtered) {
-                let high = ((band as i64 * damping) >> 10) as i32 - low - filtered;
+                let high = ((band as i64 * damping) >> 10) as i32 - low - ((filtered * through) >> 8);
                 band = (band - ((w0 * high as i64) >> 16) as i32).clamp(-STATE_MAX, STATE_MAX);
                 low = (low - ((w0 * band as i64) >> 16) as i32).clamp(-STATE_MAX, STATE_MAX);
                 let mut mixed = direct;
@@ -687,7 +742,7 @@ impl Chip {
                     mixed += band;
                 }
                 if highs {
-                    mixed += high;
+                    mixed += (high * high_gain) >> 8;
                 }
                 sum += (mixed.clamp(-(1 << 19), 1 << 19) * volume) >> 12;
             }
@@ -975,6 +1030,30 @@ impl Tune<'_> {
     }
 }
 
+/// The chip alone, written to and asked for its samples before the
+/// shaping: for holding it to a reference chip (`cargo sid-chip`, the
+/// `dump` feature).
+#[cfg(any(test, feature = "dump"))]
+pub struct Probe(Chip);
+
+#[cfg(any(test, feature = "dump"))]
+impl Probe {
+    /// A chip of the machine's `clock_hz`, an 8580 or a 6581, of
+    /// `steps` steps a sample (2 or 4) and `rate` samples a second.
+    pub fn new(clock_hz: u32, new_model: bool, steps: u32, rate: u32) -> Self {
+        Self(Chip::new(clock_hz, new_model, steps, rate))
+    }
+
+    pub fn write(&mut self, register: u8, value: u8) {
+        self.0.write(register, value);
+    }
+
+    /// The next sample: 32640 for one voice at full level and volume.
+    pub fn sample(&mut self) -> i32 {
+        self.0.sample()
+    }
+}
+
 /// The whole tune's mix before the shaping, scaled to fit `i16` with
 /// the three voices at full level: for comparing the player with
 /// another, from a test.
@@ -1137,6 +1216,38 @@ mod tests {
     }
 
     #[test]
+    fn noise_with_another_waveform_empties_the_register() {
+        for new_model in [false, true] {
+            let mut c = Chip::new(PAL, new_model, OVERSAMPLE, RATE);
+            c.write(24, 0x0F);
+            voice(&mut c, 0, 0x4000, NOISE);
+            assert!(rms(&run(&mut c, 8000)[2000..]) > 5000.0);
+            // With the sawtooth as well nothing is heard, and the
+            // register's bits go to nought with the sawtooth's.
+            c.write(4, NOISE | SAWTOOTH | GATE);
+            assert_eq!(rms(&run(&mut c, 8000)[2000..]), 0.0);
+            assert_eq!(c.voice[0].noise, 0);
+            // Noise alone again is nothing still: there is nothing
+            // left to shift.
+            c.write(4, NOISE | GATE);
+            assert_eq!(rms(&run(&mut c, 8000)), 0.0);
+            // The test bit, let go, puts a bit in and the noise is back.
+            c.write(4, NOISE | TEST | GATE);
+            c.write(4, NOISE | GATE);
+            assert!(rms(&run(&mut c, 8000)[2000..]) > 5000.0);
+        }
+        // A pulse that stays high pulls nothing down: the test bit
+        // holds it so, and the register is as it was.
+        let mut c = chip();
+        voice(&mut c, 0, 0x4000, NOISE);
+        run(&mut c, 1000);
+        c.write(4, NOISE | PULSE | TEST | GATE);
+        let before = c.voice[0].noise;
+        run(&mut c, 1000);
+        assert_eq!(c.voice[0].noise, before);
+    }
+
+    #[test]
     fn ring_modulation_sync_and_the_test_bit() {
         // Ring modulation turns the triangle over while the other
         // voice's top bit is set.
@@ -1290,19 +1401,30 @@ mod tests {
         const LOW: u8 = 0x10;
         const BAND: u8 = 0x20;
         const HIGH: u8 = 0x40;
-        // An 8580 with the cutoff register at 100: 610 Hz. Notes at
+        // An 8580 with the cutoff register at 100: 790 Hz. Notes at
         // 100 Hz and at 3.5 kHz, five octaves apart round it.
         let (bass, treble) = (0x06A7, 0xE900);
         assert!(through(true, LOW, 100, 0, bass) > 0.9 && through(true, LOW, 100, 0, treble) < 0.1);
         assert!(through(true, HIGH, 100, 0, treble) > 0.9 && through(true, HIGH, 100, 0, bass) < 0.1);
         assert!(through(true, BAND, 100, 0, bass) < 0.35 && through(true, BAND, 100, 0, treble) < 0.35);
         // A note at the cutoff: the band-pass has it, and resonance lifts it.
-        let at = (610.0 * (1u32 << 24) as f64 / PAL as f64) as u16;
+        let at = (790.0 * (1u32 << 24) as f64 / PAL as f64) as u16;
         let (flat, peaked) = (through(true, BAND, 100, 0, at), through(true, BAND, 100, 15, at));
-        assert!(flat > 0.5 && peaked > 1.5 * flat, "{flat} {peaked}");
-        // The same register value is another cutoff on a 6581: at 512,
-        // 420 Hz where an 8580 has 3.1 kHz, with a 1.9 kHz note between.
-        assert!(through(false, LOW, 512, 0, 0x8000) < 0.15 && through(true, LOW, 512, 0, 0x8000) > 0.8);
+        assert!(flat > 0.5 && peaked > 2.5 * flat, "{flat} {peaked}");
+        // The same register value is another cutoff on a 6581: at 256,
+        // a corner of 330 Hz where an 8580 has 1.9 kHz, with a 1.9 kHz
+        // note at it; and a 6581 falls more gently past its corner,
+        // the note being a twentieth there and not the fiftieth a
+        // corner as sharp as an 8580's would leave.
+        let note = through(false, LOW, 256, 0, 0x8000);
+        assert!(note < 0.08 && note > 0.035 && through(true, LOW, 256, 0, 0x8000) > 0.6, "{note}");
+        // A 6581's filter is quieter than the sound past it, its
+        // high-pass more so, and its resonance lifts less.
+        let (low, high) = (through(false, LOW, 0x7FF, 0, bass), through(false, HIGH, 0, 0, treble));
+        assert!((low - 0.65).abs() < 0.05 && (high - 0.48).abs() < 0.05, "{low} {high}");
+        let at = (1010.0 * (1u32 << 24) as f64 / PAL as f64) as u16;
+        let (flat, peaked) = (through(false, BAND, 384, 0, at), through(false, BAND, 384, 15, at));
+        assert!(peaked > 3.0 * flat && peaked < 4.5 * flat, "{flat} {peaked}");
         // With no mode chosen a filtered voice is gone, and voice 3 can
         // be muted when it is not filtered.
         assert!(through(true, 0, 100, 0, bass) < 0.001);

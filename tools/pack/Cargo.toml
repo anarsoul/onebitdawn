@@ -25,6 +25,10 @@ dump = ["onebitdawn-core/dump"]
 name = "pt3check"
 required-features = ["dump"]
 
+[[example]]
+name = "sidchip"
+required-features = ["dump"]
+
 [dependencies]
 # The pack's layout and its parser, the clips' magics and the players,
 # which are what a pack is checked with before it is given out.

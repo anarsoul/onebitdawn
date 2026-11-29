@@ -113,6 +113,14 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Changed
 
+- A Commodore 64 tune's chip is nearer the real ones, held to
+  reSIDfp a feature at a time. A 6581's filter has that chip's
+  cutoff curve (its corners were two to four times too low), its
+  gentle fall past the corner and its quieter pass band; an 8580's
+  has its steeper curve and its stronger resonance. And noise chosen
+  with another waveform falls silent until the test bit starts it
+  again. A converted tune is the same clip as before; it
+  is the clock that plays it differently.
 - A Commodore 64 tune takes half of the processor's time it took,
   or a little over: 13 % for 26 at 16 000 samples a second, 18 for
   31 at 31 250. The sound is the same, sample for sample.

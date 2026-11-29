@@ -632,7 +632,7 @@ goes deeper than the boot, and half of the boot's depth is
 Owed: the rollback of `ota::init` (the third boot not confirmed)
 and the access point with this build, neither run.
 
-## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner, the check of the registers and the converter's machine as the reference's driver leaves it built (389 of the sample's 400 the same); the chip not begun, nothing heard
+## The SID player held to libsidplayfp over HVSC — planned 2026-11-28; the scanner, the check of the registers and the converter's machine as the reference's driver leaves it built (389 of the sample's 400 the same); the chip held to reSIDfp in the section after; nothing heard
 
 The collection is the High Voltage SID Collection in the ignored
 `local/sid/`: 61 157 files, 57 233 of them PSID. The reference is
@@ -909,13 +909,94 @@ part from a machine that counts every cycle; two differ in one call
 and in seven. Of the 268 at random 266 are the same and the two
 others differ in under a fiftieth of the calls.
 
-Owed: step 3, the chip against reSIDfp. The screen's stolen cycles
+Owed: the screen's stolen cycles
 where they fall, not as a share after a call, which is what the
 tunes of voice 3's envelope and the slow routines want. The index
 is made again with this 6502 (one tune fewer runs its minute); the
 sample is still the one drawn from the old index. A converted tune
 of each fix heard on a clock. The check itself has no test (an example over a library the
 CI has not got); `sidc::calls` and each fix have theirs.
+
+## The SID chip against reSIDfp (step 3) — built 2026-11-29; not heard, its cost on a clock not measured
+
+The same writes given to the clock's chip and to reSIDfp, a feature
+at a time. reSIDfp is a library of its own on the host (`libresidfp`,
+with a `write` and a `clock`), so no tune and no 6502 are in the way:
+`tools/sidref/chipref.cpp` takes a list of writes with their cycles
+and gives the samples, `cargo sid-chip`
+(`tools/pack/examples/sidchip.rs`) makes the cases, runs both chips
+at the clock's rate and steps (`sid::Probe`, the chip alone, behind
+`core`'s `dump` feature) and holds the one's sound to the other's:
+a steady sound's level and its spectrum by third-octave bands, an
+envelope's level over time, a filter's corner, lift and pass band
+from noise through it. Nothing sample by sample: the two resample
+differently. 196 cases on each chip (`agents/collection.md`).
+
+What agreed as it was: the four waveforms' levels and spectra (to
+0.3 dB), noise at every pitch, ring modulation, sync, the volume's
+and the sustain's steps, and the envelope: every rate and each of
+the corners tunes are written around (the gate again in a release,
+a fast rate after a slow one, a hard restart) to the 4 ms the
+measure sees.
+
+What did not, and is fixed, each with its test:
+
+- *The 6581's filter.* Its corners were two to four times too low
+  (430 Hz for the reference's 1560 at the register's quarter); the
+  table is now the reference's, measured. Its Q at no resonance is a
+  half and not 0.7, which is why it falls 8 dB an octave past the
+  corner and not 12; the loop takes that with its coefficient held
+  where it is stable, so the top cutoffs are 2 to 4 dB duller at
+  6 kHz than the reference's. Its pass band is 3.7 dB under the
+  sound past it and its high-pass 6.3 dB.
+- *The 8580's filter.* The cutoff is 94 Hz and 6.95 Hz a step of
+  the register (it was 6.1 and nought at nought, where the filter
+  passed nothing), the resonance 2 to the power of (4 - r) / 8, a Q
+  to 2.6 where the clock stopped at 1.7. A sawtooth through each
+  mode is now within a decibel.
+- *Noise with another waveform* empties the noise register: the
+  reference's noise is silent afterwards until the test bit lets
+  go, and the clock's went on.
+
+What is left, and why:
+
+- *Combined waveforms*, the largest thing left. The clock's AND of
+  the parts is 7 to 50 dB too loud on a 6581 (the sawtooth with the
+  pulse at half width is silent there: the sawtooth in a combination
+  holds the accumulator's top bit down, and the voice goes round its
+  lower half) and up to 19 dB on an 8580. Tables read back from the
+  reference through voice 3's oscillator register cure it (6 KB for
+  both chips, an 8580's then to 0.2 dB): built, tried, and not
+  taken. The reference makes them with a model whose code and
+  fitted parameters are under the GPL, and the real chips' dumps
+  they were fitted to are in repositories under the GPL and the
+  CERN-OHL-S (reDIP-SID). The one FPGA core under a permissive
+  licence that was found (CornN64's, MIT) has formulas of shifted
+  ANDs, no nearer a 6581 than the AND. The ways on: the dumps'
+  owners asked, a chip sampled by somebody who gives the dump away,
+  or a model of our own fitted to measurements. The work is kept as
+  a patch in the ignored `local/sid-combined-tables.patch`.
+- The clock's steps. A waveform's edge lands on a step of a
+  64 000th of a second, so a narrow pulse and a voice synchronised
+  to a faster one fold back: 20 to 30 dB over the reference in
+  bands it has nothing in. The cure is an edge placed within its
+  step, which is the chip's cost again; not begun.
+- The 6581's high-pass and band-pass let some 17 dB under the pass
+  band through where they should stop, in the reference; the
+  clock's stop. Its triangle has even harmonics 35 dB down (the
+  converter's bits are not even) and three voices at once some
+  difference tones, neither of which the clock has.
+- The reference's 6581 is one chip's curve; real ones differ by a
+  factor of two.
+
+A clip is the same bytes as before; what changed is the clock's
+playing of it. By runs and one by one the samples are the same over
+the sample's 400 tunes at both rates.
+
+Owed: the tunes heard on a clock, a 6581's with the filter above
+all, since its curve is now two octaves higher in the middle of the
+register; the cost on a clock (the `clip:` line; 13 % of the
+processor before). Combined waveforms, as above.
 
 ## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard
 

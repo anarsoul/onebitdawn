@@ -298,6 +298,59 @@ before the chip did anything (the cost's section in `PLAN.md` or
 serial log, the milliseconds filling of the milliseconds played, and
 a part's share is found by a build that leaves the part out.
 
+## The SID chip against reSIDfp
+
+`cargo sid-chip` (`tools/pack/examples/sidchip.rs`, whose header is
+its full account) gives the clock's chip (`sid::Probe`, behind
+`core`'s `dump` feature) and reSIDfp the same writes and holds the
+one's sound to the other's. reSIDfp is the host's `libresidfp`, a
+library with a `write` and a `clock`, reached by
+`tools/sidref/chipref.cpp`, which the command builds into
+`target/chipref`. No tune and no 6502 are in it.
+
+```
+cargo sid-chip > chip.tsv                      # every case on each chip, a line a case
+cargo sid-chip --only 'wave PT' --only noise   # the cases whose name has a text
+cargo sid-chip --only 'filt LP' --response     # what each filter did to every third of an octave
+cargo sid-chip --only curve --curve --rate 48000 --steps 2   # the low-pass's corner by the cutoff register
+cargo sid-chip --wav /tmp/chip --only sync     # each case's two sounds, to listen to
+```
+
+A case is a few writes and a second of sound (`cases` in the
+example; add one there): the waveforms and combinations at three
+pitches, noise, ring and sync, the envelope's rates and corners,
+the filter by mode, cutoff and resonance. What a line says is by the
+case's kind: a steady sound's level and its spectrum's shape by
+third-octave bands, an envelope's level over time, a filter's corner,
+lift and pass band from noise through it over the same noise past
+it. Each chip's level is taken from its own sawtooth.
+
+What to know of it:
+
+- Nothing is held sample by sample: the reference resamples from the
+  chip's megahertz and has a C64's output stage after it, whose
+  high-pass takes a tenth of a second to forget the volume's first
+  write, so a case's writes come a second after that one.
+- The reference's floor is some 52 dB under a voice (a 6581's
+  above all): `silent, both` is a case neither has anything in.
+- A shape that is poor with `alias-free` good is the clock's steps:
+  an edge lands on a step of a 64 000th of a second, so a narrow
+  pulse and a voice synchronised to a faster one fold back under
+  8 kHz.
+- A combined waveform is the AND of its parts on the clock, and
+  that is the largest thing the two differ in: 7 to 50 dB too loud
+  on a 6581, up to 19 dB on an 8580. The reference's are tables its
+  model makes with parameters fitted to real chips, both under the
+  GPL, so they are not the clock's to take (`PLAN.md`).
+- An envelope's two levels are apart by a window at an edge the
+  reference's resampler delays; the times over half the top are the
+  figure to read, and they agree to a window (4 ms).
+- The reference's 6581 is a model of one chip of a kind that differs
+  by a factor of two from chip to chip (`setFilter6581Curve`, 0.5
+  here, its default). Its filter falls gently past the corner (a Q
+  of a half), is 3.7 dB quieter than the sound past it, and its
+  high-pass and band-pass let some 17 dB under the pass band through
+  where they should stop, which the clock's does not do.
 ## The SID converter's 6502 against libsidplayfp
 
 `cargo sid-check` (`tools/pack/examples/sidcheck.rs`, whose header is

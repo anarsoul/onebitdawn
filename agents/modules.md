@@ -504,10 +504,18 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   next, with a loop offset in the header. `SID2` is the same with
   references in it to writes and waits it has had before (`refs`).
 - `Chip` is a SID written for the clock. Three voices: accumulator,
-  triangle with ring modulation, sawtooth, pulse, noise, combined
-  waveforms as an AND, sync, test bit, and the envelope with the
-  chip's rate periods, exponential decay and rate-counter wrap. The
-  filter has a 6581's or an 8580's cutoff curve, routing and volume.
+  triangle with ring modulation, sawtooth, pulse, noise, sync, test
+  bit, and the envelope with the chip's rate periods, exponential
+  decay and rate-counter wrap. A combined waveform is the AND of its
+  parts (`Voice::others`). Noise with
+  another waveform empties the noise register (`Voice::shift`), and
+  the test bit let go starts it again. The filter is a 6581's or an
+  8580's by its cutoff curve, its resonance (`DAMPING_*`; a 6581's Q
+  is a half at none, with the coefficient held where the loop is
+  stable, `W0_MAX_6581`) and what it makes of its input
+  (`THROUGH_6581`, `HIGH_6581`); then routing and volume. All of it
+  is held to reSIDfp by `cargo sid-chip` (`agents/collection.md`),
+  through `Probe`, the chip alone (the `dump` feature).
 - It is stepped 64 000 times a second (32 000 if the clip's header
   says 2 steps a sample) and averaged to 16 kHz, or to 31 250 for a
   clip that says so. Then `shape::Shaper`, with the limiter's knee at

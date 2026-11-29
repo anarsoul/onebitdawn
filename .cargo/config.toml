@@ -35,6 +35,9 @@ sid-scan = "run -q --release -p onebitdawn-pack --example sidscan --target host-
 # The converter's 6502 against libsidplayfp's registers, over the
 # tunes named (`tools/pack/examples/sidcheck.rs`, `agents/collection.md`).
 sid-check = "run -q --release -p onebitdawn-pack --example sidcheck --target host-tuple --"
+# The clock's SID chip against reSIDfp by the same writes, a feature
+# at a time (`tools/pack/examples/sidchip.rs`, `agents/collection.md`).
+sid-chip = "run -q --release -p onebitdawn-pack --example sidchip --features dump --target host-tuple --"
 
 [build]
 rustflags = [
