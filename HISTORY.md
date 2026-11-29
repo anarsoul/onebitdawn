@@ -4198,3 +4198,56 @@ default pack on the buzzer, both good.
 Owed: the chip's time for a tune with the two multiplies (not
 measured, some ten instructions a sample); the packs of the next
 release are made by its maker.
+
+## A SID clip's cost is its voices and writes, not its frames; no guard in the pack maker — measured on the bare bench board 2026-11-29
+
+Nothing stops a SID clip the clock cannot keep up with, as a
+module's is weighed (`xmc::load`, `LOAD_LIMIT`). The dear one so far,
+"Warped Speeds" at 44 %, was put down to its frames of 0.52 ms and
+the runs as short. Measured, that is not where its cost is.
+
+- **The frames cannot get much shorter.** A tune whose calls are not
+  evenly apart gets a frame of 512 cycles at least (`sidc::UNIT`),
+  which is "Warped Speeds"' 0.52 ms; only a timer that never varies
+  gives a shorter one, and the player holds a frame to 256. Of the
+  index's 57 073 PSID tunes that ran (the starting song, its first
+  minute) none is called faster than "Warped Speeds" (3609 calls a
+  second), two more are over 1000 ("Falcon Patrol" 1920, "Sheep in
+  Space" 1791), and the next is at 802.
+- **A short frame is cheap.** The same clip with its frames cut into
+  parts (the same writes, the same sound), 30 s each on
+  `another-bench`, a buzzer's clips, 31 250 samples and 2 steps but
+  where said:
+
+| clip | frame, cycles | of the processor |
+| --- | --- | --- |
+| "Donkey Kong" (6581) | 6568 | 15.2 % |
+| the same | 1642 | 16.2 |
+| the same | 505 | 16.9 |
+| the same | 262 | 21.0 |
+| the same, 4 steps | 6568 / 505 / 262 | 21.0 / 23.8 / 29.2 |
+| "Simple" (two 6581s) | 19656 / 517 / 258 | 23.2 / 26.2 / 34.6 |
+| "Falcon Patrol" (6581) | 512 | 13.4 |
+| "Sheep in Space" (6581) | 550 | 19.8 |
+| "Nymph" (8580) | 2457 | 22.9 |
+| "Warped Speeds" (8580) | 512 | 43.9 |
+| the same, 4 steps | 512 | 62.8 |
+| the same, 16 kHz, 4 steps | 512 | 40.5 |
+
+  No underrun or stray position; the longest chunk 14.2 ms of 16
+  ("Warped Speeds" at 4 steps). A frame's end is some 1400 cycles of
+  the processor: two points at 512 cycles a frame, six at 256.
+- **The cost is what the voices do and the writes.** "Warped Speeds"
+  has every voice on the paths that go a step at a time (sync, ring
+  modulation, the test bit, noise, combined waveforms), the filter
+  on, and some 15 000 writes a second. A guess from the frames and
+  the chips alone would give it 17 to 21 %.
+
+A guard would have to look at the registers: a frame's voices by
+the path they take, the filter, the writes, the frame's end, each at
+the chip's measured cost. What it would catch today is a tune like
+"Warped Speeds" made with `steps=4` (63 %, under a module's limit of
+75) or one as busy for two chips, of which none is known. Decided:
+no guard is built.
+
+Owed: nothing here; the two lines in `PLAN.md`'s backlog.

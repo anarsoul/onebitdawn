@@ -1444,6 +1444,15 @@ Nits:
   800 KB half of the item no longer holds (the image is nearly
   900 KB).
 
+### Found measuring the SID clips' cost (2026-11-29)
+
+- The pack maker does not weigh a SID clip (`HISTORY.md`, the last
+  section: nothing known is over 63 %). If one ever underruns, the
+  guard is an estimate from the registers, not from the frames.
+- A SID tune called by a timer of under 256 cycles that never varies
+  gets a frame the player holds to 256, and plays slow. None in the
+  index; the converter should refuse it or say so.
+
 ### Found with the key-generator collection (2026-11-26)
 
 The pack maker and the player over the 937 XM modules of the user's
