@@ -538,7 +538,8 @@ fn a_16_bit_sample_is_predicted_with_seek_points() {
     assert_eq!(packed.data.len(), cut.data.len() - wave.len() + PACKED_HEAD + points + wave.len().div_ceil(BLOCK) * BLOCK_BYTES);
     assert_eq!(packed.notes.len(), 1, "{:?}", packed.notes);
     // Played, limiter and all, the predicted one is the 16 bits' to
-    // 45 dB, through the loop, where the wave has fallen to a few of
+    // 38 dB (45 when the high-pass rounded downwards and both had its
+    // constant in them, counted as sound), through the loop, where the wave has fallen to a few of
     // the 8 bits' steps and the cut one is not to 25.
     let play = |clip: &Clip| -> Vec<f64> {
         let mut tune = Tune::new(&clip.data);
@@ -554,7 +555,7 @@ fn a_16_bit_sample_is_predicted_with_seek_points() {
     };
     let (near, far) = (under(&packed), under(&cut));
     println!("a struck string against its 16 bits: packed {near:.1} dB, 8 bits {far:.1} dB");
-    assert!(near > 45.0 && far < 25.0, "packed {near:.1} dB, 8 bits {far:.1} dB");
+    assert!(near > 38.0 && far < 25.0, "packed {near:.1} dB, 8 bits {far:.1} dB");
     // A 9xx on the instrument, or on a cell that names none: the
     // sample is predicted all the same, and the note that starts 512
     // samples in plays as the 16 bits' does.
@@ -571,7 +572,7 @@ fn a_16_bit_sample_is_predicted_with_seek_points() {
         let db = 10.0 * (signal / noise).log10();
         // Limiter and all, as above; that the seek points give the
         // decoder's own samples is the player's test.
-        assert!(db > 40.0, "a note from an offset: {db:.1} dB");
+        assert!(db > 35.0, "a note from an offset: {db:.1} dB");
     }
     // A sample too short to pay for its table of predictors is kept
     // at 16 bits, the smaller and exact: 64 samples are 128 bytes so,
@@ -758,17 +759,17 @@ fn the_knee_fitted_counts_the_drive() {
         knees.push(clip.data[29]);
     }
     // Under 127 nothing is flat at any knee; over it the knee goes up by the drive.
-    assert_eq!(knees, [1, 98, 99, 124, 197]);
+    assert_eq!(knees, [1, 97, 98, 122, 194]);
     // A budget, with the drive at its most: the count is the player's.
     let clip = made("mods/Orion-Nero6.3.0.2.xm:name=keygen,knee=auto,drive=255", Output::Speaker);
     assert_eq!(flat(&clip), said(&clip), "{}", clip.notes[0]);
     // 57.6 s of it at 60 a minute.
     assert!(said(&clip) <= 57, "{}", clip.notes[0]);
     // Where the knee would be over 255 the note says the budget is not kept.
-    // (the chip Mountain King's mix peaks at 143, which that drive
-    // has at 288).
+    // (the chip Mountain King's mix peaks at 145, which that drive
+    // has at 290).
     let clip = made("mods/grieg-mountain-king-chip.xm:knee=auto,tops=0,drive=255", Output::Speaker);
-    assert_eq!((clip.data[29], flat(&clip), said(&clip)), (255, 9, 9), "{}", clip.notes[0]);
+    assert_eq!((clip.data[29], flat(&clip), said(&clip)), (255, 11, 11), "{}", clip.notes[0]);
     assert!(clip.notes[0].contains("which no knee keeps to at this drive"), "{}", clip.notes[0]);
 }
 
@@ -778,7 +779,7 @@ fn the_knee_fitted_counts_the_drive() {
 /// a second.
 #[test]
 fn the_knee_fitted_is_what_the_ear_chose() {
-    for (file, knee) in [("mods/starlight-aurora.xm", 46), ("mods/suspended-seconds.xm", 14)] {
+    for (file, knee) in [("mods/starlight-aurora.xm", 47), ("mods/suspended-seconds.xm", 15)] {
         let fitted = made(&format!("{file}:knee=auto,release=13"), Output::Speaker);
         assert_eq!(fitted.data[29], knee, "{file}");
         assert!(fitted.notes[0].starts_with(&format!("knee=auto: knee={knee}, ")), "{}", fitted.notes[0]);
@@ -797,13 +798,13 @@ fn the_knee_fitted_is_what_the_ear_chose() {
     };
     let keygen = "mods/Orion-Nero6.3.0.2.xm:name=keygen";
     let knees: Vec<u8> = Limiter::ALL.iter().map(|&(limiter, _)| chosen(keygen, Output::Speaker, limiter)[29]).collect();
-    assert_eq!(knees, [0, 51, 60, 76]);
+    assert_eq!(knees, [0, 51, 61, 77]);
     // The maker's own default is the cleanest.
-    assert_eq!(chosen(keygen, Output::Speaker, Limiter::default())[29], 76);
+    assert_eq!(chosen(keygen, Output::Speaker, Limiter::default())[29], 77);
     assert!(chosen(keygen, Output::Speaker, Limiter::Cleaner) == made(&format!("{keygen},knee=auto,tops=600"), Output::Speaker).data);
     assert!(chosen(keygen, Output::Buzzer, Limiter::Cleanest) == made(keygen, Output::Buzzer).data);
     assert_eq!(chosen(&format!("{keygen},knee=12"), Output::Speaker, Limiter::Cleanest)[29], 12);
-    assert_eq!(chosen(&format!("{keygen},tops=3000"), Output::Speaker, Limiter::Cleanest)[29], 41);
+    assert_eq!(chosen(&format!("{keygen},tops=3000"), Output::Speaker, Limiter::Cleanest)[29], 42);
     // A PT3 module's knee is one of fifteen steps, and fitted it comes
     // with the player's own drive unless the options give one.
     let sync = "mods/nq-synchronization.pt3:restart,name=synchronization";

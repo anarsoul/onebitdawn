@@ -142,6 +142,12 @@ from `http://<ip>/update`; its settings survive the update.
   was 150 Hz, twice): no difference on the clock's speakers, and the
   bass was missing through anything better. `highpass=150,passes=2`
   is the old one.
+- A clip's high-pass rounds to the nearest and not downwards: a
+  tune had a small constant offset on it (a hundredth of the scale
+  at 100 Hz, more under it), which is gone. The pack maker refuses a
+  high-pass under 30 Hz (`highpass=20`): the filter has not the
+  precision for one, and such a clip was a constant with little
+  sound left on it. `passes=0` is no high-pass.
 - A Commodore 64 tune takes half of the processor's time it took,
   or a little over: 13 % for 26 at 16 000 samples a second, 18 for
   31 at 31 250. The sound is the same, sample for sample.

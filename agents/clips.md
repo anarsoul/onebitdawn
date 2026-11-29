@@ -296,7 +296,9 @@ has must come out the same.
   the user's ear on white-clock's amplifier and on a speaker on the
   buzzer's transistor, 2026-11-29, none, 100 Hz once and 150 Hz twice
   are the same there, and in headphones either takes the bass.
-  `highpass=` alone is that corner once. (Until then 150 Hz twice,
+  `highpass=` alone is that corner once. No kind's corner is under
+  30 Hz (`shape::LOWEST`): the player's section in Q14 has not the
+  precision, and the maker refuses it. (Until then 150 Hz twice,
   chosen 2026-11-19 with a chip whose filters were too low.) A
   module's limiter with `release=10` was heard as clipping. `limiter`
   asks for the limiter all the same.

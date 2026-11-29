@@ -46,7 +46,10 @@ impl Biquad {
     #[inline(always)]
     fn run(&mut self, k: &[i32; 5], x: i32) -> i32 {
         let wide = |a: i32, b: i32| a as i64 * b as i64;
-        let whole = (wide(k[0], x) + self.z1) >> 14;
+        // To the nearest: rounded always downwards, the half a count
+        // lost a sample is a constant, and a corner of some tens of
+        // Hz makes it some hundreds of times as large.
+        let whole = (wide(k[0], x) + self.z1 + (1 << 13)) >> 14;
         let y = whole as i32;
         if y as i64 != whole {
             return self.wild(k, x, whole);

@@ -4,9 +4,19 @@
 //! What a clip's header tells the player's shaper
 //! (`onebitdawn_core::shape`): the high-pass's section and the rate.
 
+/// The lowest corner `section` gives, in Hz.
+pub const LOWEST: f64 = 30.0;
+
 /// The high-pass as a second-order Butterworth section at the output
 /// rate, in Q14: b0 b1 b2 a1 a2.
+///
+/// No corner under `LOWEST`: the section's Q14 has not the precision
+/// for one (a corner of 20 Hz at 31 250 samples a second is a filter
+/// that passes a constant), so it is refused; `passes=0` is no high-pass.
 pub fn section(highpass: f64, rate: u32) -> Result<[i16; 5], String> {
+    if highpass < LOWEST {
+        return Err(format!("highpass={highpass}: {LOWEST} Hz at the least; passes=0 is no high-pass"));
+    }
     let w = 2.0 * core::f64::consts::PI * highpass / rate as f64;
     let alpha = w.sin() / 2f64.sqrt();
     let c = w.cos();

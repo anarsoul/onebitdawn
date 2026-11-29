@@ -1018,8 +1018,21 @@ are the reference's within a decibel. The user heard none, 100 Hz
 once and 150 Hz twice as the same on white-clock's amplifier and on
 a speaker on the buzzer's transistor, two tunes each. A high-pass
 under 40 Hz at 31 250 samples a second leaves a constant offset
-(half the scale at 20 Hz: the section's Q14 has not the precision);
-the maker takes one without a word, not fixed.
+(half the scale at 20 Hz, where next to nothing else is left of the
+sound: the section's Q14 has not the precision, and what the
+player's section rounds off, always downwards, comes out some
+hundreds of times as large). The player's section now rounds to
+the nearest, which takes the offset away from 30 Hz up (60 of
+32 767 at 30 to 40 Hz, where it was 600 to 2700, and none at
+100 Hz, where it was 390), and the maker refuses a corner under
+30 Hz for every kind of clip. Every clip's samples change by the
+constant they had: a mix's peak by a hundredth or so, so a knee
+fitted (`knee=auto`) is a count from what it was, either way
+(Starlight & Aurora 47 for 46, Suspended Seconds 15 for 14, Keygen
+77 for 76), and a firmware before this plays such a clip with the
+constant back. 20 bytes of `.rwtext`. The amplifier's default pack
+made again was heard on white-clock, 2026-11-29: good. Owed: the
+packs of the next release are made by its maker.
 
 What is left, and why:
 
