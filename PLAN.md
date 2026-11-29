@@ -917,7 +917,7 @@ sample is still the one drawn from the old index. A converted tune
 of each fix heard on a clock. The check itself has no test (an example over a library the
 CI has not got); `sidc::calls` and each fix have theirs.
 
-## The SID chip against reSIDfp (step 3) — built 2026-11-29; not heard, its cost on a clock not measured
+## The SID chip against reSIDfp (step 3) — built 2026-11-29; heard on white-clock the same day; its cost on a clock not measured
 
 The same writes given to the clock's chip and to reSIDfp, a feature
 at a time. reSIDfp is a library of its own on the host (`libresidfp`,
@@ -1002,9 +1002,13 @@ A clip is the same bytes as before; what changed is the clock's
 playing of it. By runs and one by one the samples are the same over
 the sample's 400 tunes at both rates.
 
-Owed: the tunes heard on a clock, a 6581's with the filter above
-all, since its curve is now two octaves higher in the middle of the
-register; the cost on a clock (the `clip:` line; 13 % of the
+Heard 2026-11-29 on white-clock's speaker, the twelve tunes of the
+sample that changed most and Donkey Kong: nothing wrong to the user's
+ear, which does not know the tunes, and like Audacious (libsidplayfp
+with reSIDfp) playing the same files, the pack page's player more so
+than the clock.
+
+Owed: the cost on a clock (the `clip:` line; 13 % of the
 processor before; the host's is 5 % more a sample on average and up
 to a quarter more for a tune of combined waveforms, with 6 KB more
 flash and the stack as it was).
