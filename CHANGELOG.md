@@ -138,6 +138,10 @@ from `http://<ip>/update`; its settings survive the update.
   next write makes a fast one starts 33 ms late, as on the chip:
   tunes shape their drums with that. A converted tune is the same
   clip as before; it is the clock that plays it differently.
+- A Commodore 64 tune for a speaker is made with no bass cut (it
+  was 150 Hz, twice): no difference on the clock's speakers, and the
+  bass was missing through anything better. `highpass=150,passes=2`
+  is the old one.
 - A Commodore 64 tune takes half of the processor's time it took,
   or a little over: 13 % for 26 at 16 000 samples a second, 18 for
   31 at 31 250. The sound is the same, sample for sample.

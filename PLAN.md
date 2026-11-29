@@ -1011,6 +1011,16 @@ The cycles are a guess at a routine's (two instructions); the
 record has not the real ones, and a frame with many such writes has
 its envelopes that many dozen cycles ahead.
 
+A speaker's clip has no high-pass now (2026-11-29; it was 150 Hz
+twice): the same tune had 15 dB less than the reference at 60 to
+120 Hz, where its bass and its kick are, and with none its bands
+are the reference's within a decibel. The user heard none, 100 Hz
+once and 150 Hz twice as the same on white-clock's amplifier and on
+a speaker on the buzzer's transistor, two tunes each. A high-pass
+under 40 Hz at 31 250 samples a second leaves a constant offset
+(half the scale at 20 Hz: the section's Q14 has not the precision);
+the maker takes one without a word, not fixed.
+
 What is left, and why:
 
 - The clock's steps. A waveform's edge lands on a step of a

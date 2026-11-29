@@ -292,12 +292,14 @@ has must come out the same.
 - The record is written packed (`SID2`: writes and waits the tune has
   had before are references to them, `packrefs.rs`, a fifth of the
   bytes for a long tune); `plain` for `SID1`.
-- A speaker's defaults are `flat` and the high-pass at 150 Hz twice
-  (`highpass=150,passes=2`): the user's ear on white-clock's speaker,
-  2026-11-19. A module's (the limiter with `release=10`, 100 Hz once)
-  were tried first and heard as clipping, then flat with 100 Hz once
-  as "almost good, but a bit bass-heavy". `limiter` asks for the
-  limiter all the same.
+- A speaker's defaults are `flat` and no high-pass (`passes=0`): by
+  the user's ear on white-clock's amplifier and on a speaker on the
+  buzzer's transistor, 2026-11-29, none, 100 Hz once and 150 Hz twice
+  are the same there, and in headphones either takes the bass.
+  `highpass=` alone is that corner once. (Until then 150 Hz twice,
+  chosen 2026-11-19 with a chip whose filters were too low.) A
+  module's limiter with `release=10` was heard as clipping. `limiter`
+  asks for the limiter all the same.
 
 ### PT3 modules (`pt3c.rs`)
 

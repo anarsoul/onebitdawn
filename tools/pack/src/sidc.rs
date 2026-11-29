@@ -1304,16 +1304,19 @@ pub struct Shape {
 impl Shape {
     /// For the buzzer as a tracker module's: 300 Hz once and the
     /// player's limiter. For a speaker no limiter, the three voices at
-    /// their top as full scale, and the high-pass at 150 Hz twice: the
-    /// user's ear on white-clock's speaker, 2026-11-19. The limiter,
-    /// even letting go over 128 ms as a module's does, was heard as
+    /// their top as full scale, and no high-pass: the user's ear,
+    /// 2026-11-29, heard none, 100 Hz once and 150 Hz twice as the
+    /// same on white-clock's amplifier and on a speaker on the
+    /// buzzer's transistor, and the bass gone in headphones with
+    /// either. (150 Hz twice was the ear's choice on 2026-11-19, of a
+    /// chip whose filters were then too low.) The limiter, even
+    /// letting go over 128 ms as a module's does, was heard as
     /// clipping (a SID clip's header has no knee to make it gentler
-    /// with), and flat with a module's 100 Hz once as "a bit
-    /// bass-heavy".
+    /// with). `highpass=` alone is that corner once.
     pub fn new(output: Output) -> Self {
         let (highpass, passes, flat) = match output {
             Output::Buzzer => (300.0, 1, false),
-            Output::Speaker => (150.0, 2, true),
+            Output::Speaker => (150.0, 0, true),
         };
         Shape { song: 0, seconds: 0.0, mute: 0, model_8580: None, ntsc: None, highpass, passes, drive: 0, release: 0, steps: 0, rate: FAST, flat, plain: false, second: true }
     }
@@ -1344,7 +1347,11 @@ impl Shape {
             Some("ntsc") => Some(true),
             Some(other) => return Err(format!("system={other}: pal or ntsc")),
         };
-        shape.highpass = options.number("highpass", shape.highpass)?;
+        // A corner asked for is used, once unless `passes` says.
+        let highpass = options.number("highpass", 0.0)?;
+        if highpass != 0.0 {
+            (shape.highpass, shape.passes) = (highpass, shape.passes.max(1));
+        }
         shape.passes = options.number("passes", shape.passes)?;
         shape.drive = options.number("drive", shape.drive)?;
         shape.release = options.number("release", shape.release)?;

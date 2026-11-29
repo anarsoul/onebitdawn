@@ -269,7 +269,7 @@
       <dt><code>mute=2</code></dt><dd>Keep the voices silent for the first frames, for a tune that clicks as it starts.</dd>
       <dt><code>model=8580</code></dt><dd>The chip, 6581 or 8580, if not what the file says; <code>system=ntsc</code> or <code>pal</code> the machine.</dd>
       <dt><code>flat</code></dt><dd>No limiter, a plain gain set by <code>drive</code> (127 is full scale; 180 is 3 dB louder and clips the peaks). A speaker's default; <code>limiter</code> is the buzzer's, for either.</dd>
-      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>rate</code></dt><dd>As a module's; for a speaker the bass cut is 150 Hz, twice.</dd>
+      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>rate</code></dt><dd>As a module's; a speaker's clip has no bass cut unless <code>highpass</code> asks for one.</dd>
     </dl>
   </details>
   <details>
