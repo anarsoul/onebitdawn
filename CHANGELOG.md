@@ -19,6 +19,9 @@ from `http://<ip>/update`; its settings survive the update.
   second chip out; it still does for a clock at v0.5, and says so,
   and such a clip in a newer pack is played there as the first
   chip's half. A third chip is left out.
+- The pack maker's 6502 has three more undocumented instructions
+  (`$AB`, `$8B` and `$9E`, as libsidplayfp has them): 35 tunes of the
+  High Voltage SID Collection that it refused are converted.
 - A ZX Spectrum tune for two chips, TurboSound, as Vortex Tracker
   writes it (two modules in one `.pt3`), is played, each module on a
   chip of its own (on `next`, for the release after v0.5). The pack

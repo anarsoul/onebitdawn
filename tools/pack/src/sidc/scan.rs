@@ -207,7 +207,7 @@ impl Probe {
 
     pub(super) fn instruction(&mut self, pc: u16, code: u8, what: Op, decimal: bool) {
         match what {
-            Op::Slo | Op::Rla | Op::Sre | Op::Rra | Op::Dcp | Op::Isc | Op::Sax | Op::Lax | Op::Anc | Op::Alr | Op::Arr | Op::Sbx => self.on(16),
+            Op::Slo | Op::Rla | Op::Sre | Op::Rra | Op::Dcp | Op::Isc | Op::Sax | Op::Lax | Op::Anc | Op::Alr | Op::Arr | Op::Sbx | Op::Lxa | Op::Ane | Op::Shx => self.on(16),
             Op::Nop if code != 0xEA => self.on(16),
             Op::Sbc if code == 0xEB => self.on(16),
             _ => {}

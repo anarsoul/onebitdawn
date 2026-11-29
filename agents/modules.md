@@ -567,7 +567,9 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   taken and a page crossed counted; a call's span is to where the
   next begins, which is when this one ends if it ran past its
   period. `bare` is the 6502 with memory alone, for the test that
-  holds its instructions to a digest made by another 6502.
+  holds its instructions to a digest made by another 6502, which
+  had not the three unstable ones (`$AB`, `$8B`, `$9E`; the
+  reference's results, `UNSTABLE`): bare, they stop it as they did.
 - `sidc::calls` is the registers after each call (a second chip's
   beside them), as the converter runs the tune, for `cargo sid-check` against libsidplayfp
   (`agents/collection.md`).

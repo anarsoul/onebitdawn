@@ -37,6 +37,10 @@ mod third;
 const MIN: usize = MIN_REF as usize;
 const HEADER: usize = 40;
 const REGS: usize = REGISTERS as usize;
+/// What the accumulator is first ORed with in the instructions that
+/// AND it with a number of the chip's own making (`$AB`, `$8B`): the
+/// reference's, and what most C64s are found to do.
+const UNSTABLE: u8 = 0xEE;
 /// What a second chip's register is in a record more than the
 /// first's (`sid`'s `SECOND`), and the flags that say there is one
 /// and that it is an 8580.
@@ -167,6 +171,11 @@ enum Op {
     Alr,
     Arr,
     Sbx,
+    /// The three whose result is no one thing on a real 6502, as the
+    /// reference has them (`UNSTABLE`).
+    Lxa,
+    Ane,
+    Shx,
     Nop,
     /// Taken when the flag is this.
     Branch(Flag, bool),
@@ -232,6 +241,9 @@ fn table() -> [Option<(Op, Mode)>; 256] {
     put(Op::Arr, &[(0x6B, Imm)]);
     put(Op::Sbx, &[(0xCB, Imm)]);
     put(Op::Sbc, &[(0xEB, Imm)]);
+    put(Op::Lxa, &[(0xAB, Imm)]);
+    put(Op::Ane, &[(0x8B, Imm)]);
+    put(Op::Shx, &[(0x9E, Aby)]);
     for code in [0xEA, 0x1A, 0x3A, 0x5A, 0x7A, 0xDA, 0xFA] {
         put(Op::Nop, &[(code, Imp)]);
     }
@@ -277,7 +289,7 @@ fn table() -> [Option<(Op, Mode)>; 256] {
 /// one that reads and writes takes the cycle whether or not.
 fn waits_on_page(what: Op) -> bool {
     use Op::*;
-    !matches!(what, Asl | Rol | Lsr | Ror | Dec | Inc | Slo | Rla | Sre | Rra | Dcp | Isc | Sta | Stx | Sty | Sax)
+    !matches!(what, Asl | Rol | Lsr | Ror | Dec | Inc | Slo | Rla | Sre | Rra | Dcp | Isc | Sta | Stx | Sty | Sax | Shx)
 }
 
 /// The cycles of an instruction, less the one of a branch taken, the
@@ -300,7 +312,7 @@ fn cycles_of(what: Op, mode: Mode) -> u64 {
             Abx | Aby => 7,
             _ => 8,
         },
-        Sta | Stx | Sty | Sax => match mode {
+        Sta | Stx | Sty | Sax | Shx => match mode {
             Zp => 3,
             Zpx | Zpy | Abs => 4,
             Abx | Aby => 5,
@@ -1070,6 +1082,25 @@ impl Cpu {
                 self.c = self.a >> 6 & 1 != 0;
                 self.v = (self.a >> 6 ^ self.a >> 5) & 1 != 0;
             }
+            Op::Lxa => {
+                let v = (self.a | UNSTABLE) & self.value(mode);
+                self.a = self.nz(v);
+                self.x = self.a;
+            }
+            Op::Ane => {
+                let v = (self.a | UNSTABLE) & self.x & self.value(mode);
+                self.a = self.nz(v);
+            }
+            Op::Shx => {
+                // X and the page after the base's; into the next
+                // page, the address's page is that one and X.
+                let mut addr = self.operand(mode);
+                let high = (addr.wrapping_sub(self.y as u16) >> 8) as u8;
+                if self.crossed {
+                    addr = addr & 0xFF | (((addr >> 8) as u8 & self.x) as u16) << 8;
+                }
+                self.write(addr, self.x & high.wrapping_add(1));
+            }
             Op::Sbx => {
                 let value = (self.a & self.x) as i32 - self.value(mode) as i32;
                 self.c = value >= 0;
@@ -1134,7 +1165,8 @@ impl Cpu {
             }
             let code = self.at(self.pc);
             self.pc = self.pc.wrapping_add(1);
-            let Some((what, mode)) = self.ops[code as usize] else {
+            // The bare 6502 is the one its digest was made with.
+            let Some((what, mode)) = self.ops[code as usize].filter(|(what, _)| !(self.bare && matches!(what, Op::Lxa | Op::Ane | Op::Shx))) else {
                 return Err(format!("instruction ${code:02X} at ${:04X}, which this 6502 does not have", self.pc.wrapping_sub(1)));
             };
             if let Some(probe) = &mut self.probe {
@@ -2056,6 +2088,27 @@ mod tests {
         let clip = convert(&file, &shape, &mut notes).unwrap();
         assert!(hex(&clip[HEADER..]).starts_with("180f000185"), "{}", hex(&clip[HEADER..]));
         assert!(notes.iter().any(|note| note.contains("a third chip")), "{notes:?}");
+    }
+
+    #[test]
+    fn the_unstable_instructions_are_the_references() {
+        // LDA #$11, LXA #$F3: A and X are ($11 | $EE) & $F3. Then
+        // LDX #$3C, ANE #$F5: A is ($F3 | $EE) & $3C & $F5. Then
+        // LDX #$F7, LDY #$10, SHX $12F8,Y: into the next page, so $13
+        // & X is stored at ($13 & X) * 256 + 8; LDY #1, SHX $12F8,Y
+        // stores it at $12F9.
+        #[rustfmt::skip]
+        let file = screened(&[
+            0x60, 0xEA, 0xEA,
+            0xA9, 0x11, 0xAB, 0xF3, 0x8D, 0x00, 0xD4, 0x8E, 0x01, 0xD4,
+            0xA2, 0x3C, 0x8B, 0xF5, 0x8D, 0x02, 0xD4,
+            0xA2, 0xF7, 0xA0, 0x10, 0x9E, 0xF8, 0x12, 0xAD, 0x08, 0x13, 0x8D, 0x07, 0xD4,
+            0xA0, 0x01, 0x9E, 0xF8, 0x12, 0xAD, 0xF9, 0x12, 0x8D, 0x08, 0xD4,
+            0x60,
+        ]);
+        let call = calls(&file, 0, 0.1).unwrap().calls[0];
+        assert_eq!(call[..3], [0xF3, 0xF3, 0x34]);
+        assert_eq!(call[7..9], [0x13, 0x13]);
     }
 
     /// The 6502 against the one of `scripts/sid2clip.py`, which the

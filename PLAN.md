@@ -1120,10 +1120,18 @@ Built so. Of the collection's 325 PSID files for two chips and no
 third, 30 s each: 315 have both chips' registers the same as the
 reference's at every call, 9 differ (most in both chips alike, as
 tunes for one chip do; one plays the zero page as its notes) and one
-stops on an instruction the 6502 has not got. The sample of 400 is
+stopped on an instruction the 6502 had not got. The sample of 400 is
 as it was. On the host two chips cost 1.8 to 2.1 times one; 408
 bytes of flash, the stack and `.rwtext` as they were. A clip of a
 tune for one chip is the bytes it was.
+
+The instruction was `$AB` (LXA), one of three the collection's PSID
+files stopped on: 30 on it, 4 on `$9E` (SHX) and 1 on `$8B` (ANE),
+whose results a real 6502 does not give the same every time. They
+are now as the reference has them (the accumulator ORed with `$EE`
+first; SHX's page as it has it), and all 35 tunes have the
+reference's registers at every call, the tune for two chips with
+them: 316 of the 325.
 
 Owed: the cost on a clock (one chip is 13 % of the processor) and a
 listen; `packs/2sid-speaker.bin` is eight such tunes for a speaker.
