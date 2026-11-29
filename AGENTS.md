@@ -124,7 +124,7 @@ cargo collection ~/Music/modules         # the pack maker and the module player 
 cargo pt3-check pt3                      # the PT3 player's registers against zxtune123's, over a folder of modules (agents/collection.md)
 cargo sid-scan --index local/sid.tsv     # what the .sid tunes of a collection use, and which use a thing; -o makes the index, --sample a list that stands for it (agents/collection.md)
 cargo sid-check --list list.txt          # the SID converter's 6502 against libsidplayfp's registers, over the tunes named (agents/collection.md)
-cargo sid-chip                           # the clock's SID chip against reSIDfp by the same writes, a feature at a time (agents/collection.md)
+cargo sid-chip                           # the clock's SID chip against reSIDfp by the same writes, a feature at a time; --tables makes core/src/sid/combined.rs (agents/collection.md)
 node scripts/tz-check.mjs                # src/tz.js against zones with known rules
 WIFI_SSID='…' WIFI_PASSWORD='…' TZ_RULE='<-07>7' API_TOKEN='…' cargo run --release   # flash over USB, open the monitor
 API_TOKEN='…' scripts/ota.sh <ip>        # update over the LAN; with no arguments just the image file

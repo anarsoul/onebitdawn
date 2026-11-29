@@ -14,8 +14,8 @@
 //! behaviour, and is stepped 64 000 times a second rather than at
 //! the C64's megahertz: some fifteen of its clock cycles at a time.
 //! Per voice: the 24-bit phase accumulator; triangle (with ring
-//! modulation), sawtooth, pulse and noise, a combined waveform as the
-//! AND of its parts (near what an 8580 does; a 6581's are quieter);
+//! modulation), sawtooth, pulse and noise, a combined waveform from
+//! each chip's table (`combined`; a 6581's are much the quieter);
 //! hard sync and the test bit; the envelope with the chip's rate
 //! periods, its exponential decay, and the rate counter's wrap that
 //! delays a note when a slow rate is swapped for a fast one, which
@@ -30,6 +30,8 @@
 //!
 //! The steps are averaged down to `RATE` and shaped as a tracker
 //! module is (`shape::Shaper`).
+
+mod combined;
 
 use crate::clip::{FAST_HZ, PCM_HZ};
 use crate::refs::{self, Refs};
@@ -199,6 +201,12 @@ struct Voice {
     exp_period: u8,
     /// The envelope came down to nought and stays until the next gate.
     hold_zero: bool,
+    /// The table of the waveforms chosen, if they are a combination.
+    combined: Option<&'static combined::Table>,
+    /// A 6581 with the sawtooth in a combination: the waveform's top
+    /// bit, which is never set there, pulls the accumulator's down,
+    /// and the oscillator goes round its lower half at twice the pitch.
+    halves: bool,
 }
 
 impl Voice {
@@ -218,6 +226,8 @@ impl Voice {
         exp_counter: 0,
         exp_period: 1,
         hold_zero: true,
+        combined: None,
+        halves: false,
     };
 
     /// One step of the oscillator; whether the accumulator's top bit
@@ -232,6 +242,9 @@ impl Voice {
         // The noise register shifts when the chip's bit 19 rises.
         let rises = |acc: u32| ((acc >> 27) + 1) >> 1;
         self.shift(rises(self.acc).wrapping_sub(rises(before)) & 0xF);
+        if self.halves {
+            self.acc &= !MSB;
+        }
         before & MSB == 0 && self.acc & MSB != 0
     }
 
@@ -284,6 +297,9 @@ impl Voice {
                     }
                 }
                 self.acc = from.wrapping_add(self.step.wrapping_mul(steps as u32));
+                if self.halves {
+                    self.acc &= !MSB;
+                }
             } else {
                 // One waveform alone: its loop.
                 let pw = self.pw as u32;
@@ -403,25 +419,32 @@ impl Voice {
     }
 
     /// What the triangle, the sawtooth and the pulse give, those of
-    /// them that are chosen: 12 bits, a combination the AND of its
-    /// parts.
+    /// them that are chosen: 12 bits.
     #[inline(always)]
     fn others(&self, source: u32) -> u16 {
         let c = self.control;
         let top = (self.acc >> 20) as u16;
-        if c & PULSE != 0 && c & TEST == 0 && top < self.pw {
+        let high = c & PULSE == 0 || c & TEST != 0 || top >= self.pw;
+        if let Some(table) = self.combined {
+            // The triangle's fold is the ring modulator's to turn
+            // over, unless the sawtooth is there too.
+            let fold = if c & (RING | SAWTOOTH | TRIANGLE) == RING | TRIANGLE { (source >> 20) as usize & 0x800 } else { 0 };
+            let out = if high { table.at(top as usize ^ fold) as u16 } else { 0 };
+            // Its 8 bits as 12.
+            return out << 4 | out >> 4;
+        }
+        if !high {
             return 0;
         }
-        let mut out = 0xFFF;
         if c & TRIANGLE != 0 {
             let fold = if c & RING != 0 { self.acc ^ source } else { self.acc };
             let ramp = (self.acc >> 19) as u16;
-            out &= if fold & MSB != 0 { !ramp } else { ramp } & 0xFFF;
+            if fold & MSB != 0 { !ramp & 0xFFF } else { ramp & 0xFFF }
+        } else if c & SAWTOOTH != 0 {
+            top
+        } else {
+            0xFFF
         }
-        if c & SAWTOOTH != 0 {
-            out &= top;
-        }
-        out
     }
 
     /// The envelope `cycles` clock cycles on, in 256ths.
@@ -482,7 +505,19 @@ impl Voice {
         }
     }
 
-    fn set_control(&mut self, value: u8) {
+    fn set_control(&mut self, value: u8, new_model: bool) {
+        self.combined = match (value & 0x70, new_model) {
+            (0x30, false) => Some(&combined::ST_6581),
+            (0x50, false) => Some(&combined::PT_6581),
+            (0x60, false) => Some(&combined::PS_6581),
+            (0x70, false) => Some(&combined::PST_6581),
+            (0x30, true) => Some(&combined::ST_8580),
+            (0x50, true) => Some(&combined::PT_8580),
+            (0x60, true) => Some(&combined::PS_8580),
+            (0x70, true) => Some(&combined::PST_8580),
+            _ => None,
+        };
+        self.halves = !new_model && value & SAWTOOTH != 0 && value & (TRIANGLE | PULSE) != 0 && value & NOISE == 0;
         // The test bit let go: the register takes one shift, with
         // the opposite of its bit 17 coming in, which is what starts
         // one of all noughts again.
@@ -567,7 +602,7 @@ impl Chip {
                     1 => v.freq = v.freq & 0x00FF | (value as u16) << 8,
                     2 => v.pw = v.pw & 0xF00 | value as u16,
                     3 => v.pw = v.pw & 0x0FF | (value as u16 & 0xF) << 8,
-                    4 => v.set_control(value),
+                    4 => v.set_control(value, self.new_model),
                     5 => v.attack_decay = value,
                     _ => v.sustain_release = value,
                 }
@@ -977,6 +1012,9 @@ impl Chip {
         self.envelope_in -= steps;
         for v in &mut self.voice {
             v.acc = if v.control & TEST != 0 { 0 } else { v.acc.wrapping_add(v.step.wrapping_mul(steps)) };
+            if v.halves {
+                v.acc &= !MSB;
+            }
             let mut left = moves;
             while left > 0 && v.phase == Phase::Attack {
                 v.envelope(self.cycles);
@@ -1203,15 +1241,58 @@ mod tests {
         c.write(4, GATE);
         let held = run(&mut c, 100);
         assert!(held.iter().all(|&s| s == held[0]));
-        // Combined waveforms are the AND of their parts: never above either.
+    }
+
+    #[test]
+    fn a_combined_waveform_is_its_chips_table() {
+        // The level of a voice with these waveforms, over a sawtooth's.
+        let level = |new_model: bool, wave: u8, pw: u16| {
+            let of = |wave: u8| {
+                let mut c = Chip::new(PAL, new_model, OVERSAMPLE, RATE);
+                c.write(24, 0x0F);
+                c.write(2, pw as u8);
+                c.write(3, (pw >> 8) as u8);
+                voice(&mut c, 0, 0x0400, wave);
+                run(&mut c, 80_000).split_off(2000)
+            };
+            rms(&of(wave)) / rms(&of(SAWTOOTH))
+        };
+        // An 8580's are near the AND of their parts, never above it.
         let (mut both, mut saw, mut pulse) = (chip(), chip(), chip());
         for (c, wave) in [(&mut both, SAWTOOTH | PULSE), (&mut saw, SAWTOOTH), (&mut pulse, PULSE)] {
             c.write(3, 0x08);
             voice(c, 0, 0x1000, wave);
         }
+        let mut under = 0;
         for _ in 0..5000 {
             let (b, s, p) = (both.clock(), saw.clock(), pulse.clock());
-            assert_eq!(b, s.min(p));
+            assert!(b <= s.min(p) + 300, "{b} {s} {p}");
+            under += (b < s.min(p) - 300) as usize;
+        }
+        assert!(under > 500, "{under}");
+        // Each chip's levels over its sawtooth's, as the tables have
+        // them (`cargo sid-chip` says how near reSIDfp's they are):
+        // the pulse with the triangle at a width of a half and of
+        // three quarters, the pulse with the sawtooth, the sawtooth
+        // with the triangle, all three. A 6581's are much the quieter.
+        for (wave, pw, on_8580, on_6581) in [(PULSE | TRIANGLE, 0x800, 0.955, 0.564), (PULSE | TRIANGLE, 0xC00, 0.029, 0.132), (PULSE | SAWTOOTH, 0x400, 1.198, 0.339), (SAWTOOTH | TRIANGLE, 0, 0.838, 0.102), (PULSE | SAWTOOTH | TRIANGLE, 0x400, 0.754, 0.052)] {
+            let (new, old) = (level(true, wave, pw), level(false, wave, pw));
+            assert!((new / on_8580 - 1.0).abs() < 0.03, "{wave:#x} {pw:#x} on an 8580: {new}");
+            assert!((old / on_6581 - 1.0).abs() < 0.03, "{wave:#x} {pw:#x} on a 6581: {old}");
+        }
+        // A 6581's sawtooth in a combination holds the accumulator's
+        // top bit down: the voice goes round its lower half, and a
+        // pulse of half width or more never comes high. An 8580's
+        // goes all the way round.
+        assert!(level(false, PULSE | SAWTOOTH, 0x800) < 0.01 && level(true, PULSE | SAWTOOTH, 0x800) > 1.0);
+        for (new_model, halves) in [(false, true), (true, false)] {
+            let mut c = Chip::new(PAL, new_model, OVERSAMPLE, RATE);
+            voice(&mut c, 0, 0x1000, SAWTOOTH | TRIANGLE);
+            let tops = (0..5000).filter(|_| {
+                c.clock();
+                c.voice[0].acc & MSB != 0
+            });
+            assert_eq!(tops.count() == 0, halves);
         }
     }
 

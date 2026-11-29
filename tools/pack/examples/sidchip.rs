@@ -7,7 +7,7 @@
 //! `tools/sidref/chipref.cpp`, which this builds at need (`c++`,
 //! `pkg-config libresidfp`).
 //!
-//!     cargo sid-chip [--only TEXT] [--rate N] [--steps N] [--wav DIR] [--curve] [--response]
+//!     cargo sid-chip [--only TEXT] [--rate N] [--steps N] [--wav DIR] [--curve] [--response] [--tables]
 //!
 //! A case is a few writes at their times and a second or so of sound,
 //! on a 6581 and on an 8580. A line a case, with tabs between: the
@@ -46,6 +46,12 @@
 //! clock's chip's (16000 and 4; a clip may be 31250 and 2);
 //! `--response` prints, for each of the filter's cases, what each
 //! chip's filter did to every third of an octave, in dB.
+//!
+//! `cargo sid-chip --tables > core/src/sid/combined.rs` makes the
+//! clock's tables of the combined waveforms, and nothing else: not
+//! from the reference, whose own are under the GPL, but from a model
+//! with parameters fitted to real chips that is badline's, under the
+//! MIT licence (`shapes`, with its notice).
 //!
 //! Nothing is held sample by sample: the two chips resample
 //! differently, and the reference has a C64's output stage after it.
@@ -409,6 +415,181 @@ fn corner(gain: &[f64], mode: u8, rate: u32) -> (f64, f64, f64) {
     }
 }
 
+// The model of the combined waveforms and its parameters, from here to
+// `shapes`, are badline's (https://github.com/elektronaut/badline,
+// `lib/badline/chips/sid/waveform/combined.rb`), carried over from
+// Ruby, under its licence:
+//
+// Copyright 2016 Inge Jørgensen
+//
+// Permission is hereby granted, free of charge, to any person obtaining
+// a copy of this software and associated documentation files (the
+// "Software"), to deal in the Software without restriction, including
+// without limitation the rights to use, copy, modify, merge, publish,
+// distribute, sublicense, and/or sell copies of the Software, and to
+// permit persons to whom the Software is furnished to do so, subject to
+// the following conditions:
+//
+// The above copyright notice and this permission notice shall be
+// included in all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+// EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+// MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+// NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+// LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+// OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+// WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+/// The lines of the waveform's converter.
+const LINES: usize = 12;
+
+/// Per chip (the 6581's four, then the 8580's) and combination (the
+/// sawtooth with the triangle, the pulse with the triangle, the pulse
+/// with the sawtooth, all three): the triangle's strength next to a
+/// sawtooth (the sawtooth, or a lone triangle, has strength 1), the
+/// pulse's strength, the threshold as a part of the full drive, then
+/// the weights of the lines one to eleven bits below and one to eleven
+/// bits above. Fitted by badline's author against dumps of real chips'
+/// oscillator registers.
+#[rustfmt::skip]
+const PARAMETERS: [[f64; 25]; 8] = [
+    // 6581, the sawtooth with the triangle
+    [0.522, 6.4087, 0.9062,
+     0.5304, 0.278, 0.1473, 0.0773, 0.0, 0.0184, 0.0113, 0.0251, 0.0594, 0.2001, 0.2001,
+     0.4103, 0.1756, 0.0687, 0.0282, 0.0115, 0.0047, 0.0031, 0.2001, 0.2001, 0.2001, 0.2001],
+    // 6581, the pulse with the triangle
+    [5.871, 0.0, 0.7485,
+     0.6522, 0.5913, 0.5404, 0.4828, 0.428, 0.361, 0.2955, 0.2453, 0.1558, 0.0501, 0.0016,
+     0.7106, 0.6667, 0.6426, 0.6376, 0.5761, 0.6639, 0.7193, 0.4728, 0.4306, 0.392, 0.357],
+    // 6581, the pulse with the sawtooth
+    [3.8329, 4.7751, 0.9565,
+     0.815, 0.8302, 0.8204, 0.8107, 0.8511, 0.8416, 0.8322, 0.8728, 0.8636, 0.8545, 0.8954,
+     0.8071, 0.7979, 0.7465, 0.7771, 0.7643, 0.7572, 0.7054, 0.4585, 0.4159, 0.3773, 0.3421],
+    // 6581, all three
+    [5.5703, 0.2543, 0.9575,
+     0.7177, 0.515, 0.3696, 0.2653, 0.1904, 0.1367, 0.0606, 0.0953, 0.0506, 0.0363, 0.2261,
+     0.6347, 0.286, 0.203, 0.0817, 0.0438, 0.1235, 0.2001, 0.2001, 0.2001, 0.2001, 0.2001],
+    // 8580, the sawtooth with the triangle
+    [0.2223, 7.7741, 0.8869,
+     0.4626, 0.2025, 0.0911, 0.041, 0.0185, 0.0, 0.0008, 0.0, 0.0, 0.0127, 0.0063,
+     0.5633, 0.311, 0.2099, 0.0881, 0.0255, 0.0, 0.0431, 0.2002, 0.2002, 0.2002, 0.2002],
+    // 8580, the pulse with the triangle
+    [3.1022, 1.1282, 0.9157,
+     0.2731, 0.2748, 0.0031, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+     0.6228, 0.7375, 0.6094, 0.6667, 0.4381, 0.4714, 0.3648, 0.2669, 0.2264, 0.2001, 0.2001],
+    // 8580, the pulse with the sawtooth
+    [0.9477, 0.0012, 0.7837,
+     0.2565, 0.2289, 0.1095, 0.0805, 0.0282, 0.0281, 0.0, 0.0, 0.0, 0.0, 0.0063,
+     0.3382, 0.3131, 0.3129, 0.2898, 0.233, 0.1762, 0.2135, 0.2002, 0.2002, 0.2002, 0.2002],
+    // 8580, all three
+    [1.219, 1.1111, 0.9473,
+     0.3829, 0.1466, 0.0577, 0.0215, 0.0082, 0.0032, 0.0, 0.0, 0.0, 0.0, 0.0,
+     0.7273, 0.6845, 0.566, 0.4807, 0.6, 0.1954, 0.4651, 0.2194, 0.2002, 0.2002, 0.2002],
+];
+
+/// A combination's shapes with the pulse high, 12 bits by the
+/// accumulator's top 12: `selected` is the waveforms (the triangle 1,
+/// the sawtooth 2, the pulse 4). Selecting several waveforms connects
+/// them to the same twelve lines; each line settles between the levels
+/// they drive it to and is coupled to the lines about it, so a bit is
+/// high only when enough of its own drive and its neighbours' is: a
+/// threshold on a weighted sum. Each waveform adds its bit times its
+/// strength, a high pulse its strength to every line, the neighbours
+/// by a weight a distance below and a distance above.
+fn shapes(selected: usize, params: &[f64; 25]) -> Vec<u16> {
+    let (triangle_strength, pulse_strength, threshold) = (params[0], params[1], params[2]);
+    let weight = |line: usize, other: usize| match line.cmp(&other) {
+        std::cmp::Ordering::Equal => 1.0,
+        std::cmp::Ordering::Greater => params[3 + line - other - 1],
+        std::cmp::Ordering::Less => params[3 + LINES - 1 + other - line - 1],
+    };
+    let norms: Vec<f64> = (0..LINES).map(|line| (0..LINES).map(|other| weight(line, other)).sum()).collect();
+    let pulse = selected & 4 != 0;
+    (0..1usize << LINES)
+        .map(|phase| {
+            // The triangle with the pulse alone is folded as ever; with
+            // a sawtooth it is not, and is the accumulator a bit up.
+            let folded = (if phase & 0x800 != 0 { !phase } else { phase } << 1) & 0xFFF;
+            let mut drives = Vec::new();
+            if selected & 2 != 0 {
+                drives.push((phase, 1.0));
+            }
+            if selected & 1 != 0 {
+                drives.push(if selected & 2 != 0 { ((phase << 1) & 0xFFF, triangle_strength) } else { (folded, 1.0) });
+            }
+            let total: f64 = drives.iter().map(|d| d.1).sum::<f64>() + if pulse { pulse_strength } else { 0.0 };
+            let mut out = 0;
+            for (line, &norm) in norms.iter().enumerate() {
+                let mut level = if pulse { pulse_strength * norm } else { 0.0 };
+                for &(bits, strength) in &drives {
+                    for other in 0..LINES {
+                        if bits >> other & 1 != 0 {
+                            level += weight(line, other) * strength;
+                        }
+                    }
+                }
+                if level >= threshold * norm * total {
+                    out |= 1 << line;
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// The clock's tables of the combined waveforms, as Rust.
+fn tables() -> String {
+    const NAMES: [(&str, usize); 4] = [("ST", 3), ("PT", 5), ("PS", 6), ("PST", 7)];
+    let notice = include_str!("sidchip.rs");
+    let notice = &notice[notice.find("// Copyright 2016").expect("the notice")..notice.find("/// The lines of the waveform's converter.").expect("its end")];
+    let mut out = String::from(
+        "// SPDX-License-Identifier: MIT OR Apache-2.0\n// Copyright (c) 2026 Vasily Khoruzhick\n\n//! The combined waveforms: what a voice gives with more than one of\n//! the sawtooth, the triangle and the pulse chosen, its top 8 bits by\n//! the accumulator's top 12, on each chip, with the pulse high. The\n//! chip shorts the waveforms' bits together and the result is no\n//! simple function of them, so it is a table, made by a model with\n//! parameters fitted to real chips: badline's\n//! (https://github.com/elektronaut/badline), which\n//! `cargo sid-chip --tables` (`tools/pack/examples/sidchip.rs`) runs.\n//! Not written by hand. The model, its parameters and so these\n//! tables are under badline's licence, which is below.\n//!\n//! A table is 256 places, one for sixteen values of the accumulator,\n//! each the number of a block of sixteen among its chip's: most of a\n//! table is noughts, and a chip's tables share what they have alike.\n\n",
+    );
+    out += notice;
+    out += "/// A combined waveform by the accumulator.\npub struct Table {\n    places: [u8; 256],\n    blocks: &'static [[u8; 16]],\n}\n\nimpl Table {\n    /// The waveform's top 8 bits at the accumulator's top 12.\n    #[inline(always)]\n    pub fn at(&self, top: usize) -> u8 {\n        self.blocks.get(self.places[top >> 4 & 0xFF] as usize).map_or(0, |block| block[top & 15])\n    }\n}\n";
+    for (n, chip) in [6581, 8580].into_iter().enumerate() {
+        // Sixteen values a block, a block once however many places have it.
+        let mut blocks: Vec<[u8; 16]> = vec![[0; 16]];
+        let mut places = Vec::new();
+        for (k, (name, selected)) in NAMES.into_iter().enumerate() {
+            let mut table: Vec<u8> = shapes(selected, &PARAMETERS[4 * n + k]).iter().map(|&v| (v >> 4) as u8).collect();
+            // A 6581's sawtooth in a combination keeps the accumulator
+            // in its lower half (`Voice::halves`), and the parameters
+            // were fitted to that half alone: the upper is the lower.
+            if chip == 6581 && selected & 2 != 0 {
+                table.copy_within(..2048, 2048);
+            }
+            let place: Vec<usize> = table
+                .as_chunks::<16>()
+                .0
+                .iter()
+                .map(|&block| {
+                    blocks.iter().position(|b| *b == block).unwrap_or_else(|| {
+                        blocks.push(block);
+                        blocks.len() - 1
+                    })
+                })
+                .collect();
+            places.push((name, place));
+        }
+        assert!(blocks.len() <= 256, "{} blocks: more than a byte counts", blocks.len());
+        out += &format!("\nstatic BLOCKS_{chip}: [[u8; 16]; {}] = [\n", blocks.len());
+        for block in &blocks {
+            out += &format!("    [{}],\n", block.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "));
+        }
+        out += "];\n";
+        for (name, place) in &places {
+            out += &format!("\npub static {name}_{chip}: Table = Table {{\n    blocks: &BLOCKS_{chip},\n    #[rustfmt::skip]\n    places: [\n");
+            for row in place.chunks(32) {
+                out += &format!("        {},\n", row.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "));
+            }
+            out += "    ],\n};\n";
+        }
+    }
+    out
+}
+
 fn wav(path: &Path, x: &[f64], gain: f64, rate: u32) {
     let mut out = Vec::new();
     let bytes = (x.len() * 2) as u32;
@@ -432,7 +613,7 @@ fn wav(path: &Path, x: &[f64], gain: f64, rate: u32) {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let (mut only, mut rate, mut steps, mut dir, mut curve, mut response) = (Vec::new(), 16000u32, 4u32, None, false, false);
+    let (mut only, mut rate, mut steps, mut dir, mut curve, mut response, mut make) = (Vec::new(), 16000u32, 4u32, None, false, false, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--only" => only.push(args.next().expect("--only TEXT")),
@@ -441,11 +622,16 @@ fn main() {
             "--wav" => dir = Some(PathBuf::from(args.next().expect("--wav DIR"))),
             "--curve" => curve = true,
             "--response" => response = true,
+            "--tables" => make = true,
             other => {
                 eprintln!("{other}: not an option; see the head of tools/pack/examples/sidchip.rs");
                 std::process::exit(2);
             }
         }
+    }
+    if make {
+        print!("{}", tables());
+        return;
     }
     let program = reference().unwrap_or_else(|e| {
         eprintln!("{e}");

@@ -958,29 +958,38 @@ What did not, and is fixed, each with its test:
   reference's noise is silent afterwards until the test bit lets
   go, and the clock's went on.
 
+- *Combined waveforms.* The AND of the parts was 7 to 50 dB too loud
+  on a 6581 (the sawtooth with the pulse at half width is silent
+  there: the sawtooth in a combination holds the accumulator's top
+  bit down, and the voice goes round its lower half) and up to 19 dB
+  on an 8580. They are tables now, 5 KB for both chips as blocks of
+  sixteen shared. Whose tables was the question: the reference's,
+  read back through voice 3's oscillator register, were built first
+  (an 8580's then to 0.2 dB) and not taken, since the reference
+  makes them with a model whose code and fitted parameters are
+  under the GPL; the real chips' dumps are in repositories under
+  the GPL and the CERN-OHL-S (reDIP-SID), and the one FPGA core
+  under a permissive licence that was found (CornN64's, MIT) has
+  formulas of shifted ANDs no nearer a 6581 than the AND. The
+  tables are made with badline's model and parameters instead
+  (https://github.com/elektronaut/badline, MIT, its author's own
+  network of the twelve lines fitted to dumps of real chips), with
+  its notice in the generator and in the file made. Against the
+  reference at 110 Hz they are within 1.5 dB on a 6581 (all three
+  waveforms 3 dB over, at 36 dB under a voice) and within a decibel
+  on an 8580, but for its pulse with the triangle at three quarters
+  of the width, 15 dB quieter: the two were fitted to different
+  chips.
+
 What is left, and why:
 
-- *Combined waveforms*, the largest thing left. The clock's AND of
-  the parts is 7 to 50 dB too loud on a 6581 (the sawtooth with the
-  pulse at half width is silent there: the sawtooth in a combination
-  holds the accumulator's top bit down, and the voice goes round its
-  lower half) and up to 19 dB on an 8580. Tables read back from the
-  reference through voice 3's oscillator register cure it (6 KB for
-  both chips, an 8580's then to 0.2 dB): built, tried, and not
-  taken. The reference makes them with a model whose code and
-  fitted parameters are under the GPL, and the real chips' dumps
-  they were fitted to are in repositories under the GPL and the
-  CERN-OHL-S (reDIP-SID). The one FPGA core under a permissive
-  licence that was found (CornN64's, MIT) has formulas of shifted
-  ANDs, no nearer a 6581 than the AND. The ways on: the dumps'
-  owners asked, a chip sampled by somebody who gives the dump away,
-  or a model of our own fitted to measurements. The work is kept as
-  a patch in the ignored `local/sid-combined-tables.patch`.
 - The clock's steps. A waveform's edge lands on a step of a
-  64 000th of a second, so a narrow pulse and a voice synchronised
-  to a faster one fold back: 20 to 30 dB over the reference in
-  bands it has nothing in. The cure is an edge placed within its
-  step, which is the chip's cost again; not begun.
+  64 000th of a second, so a narrow pulse, a voice synchronised to
+  a faster one and a combined waveform's spikes fold back: 20 to
+  30 dB over the reference in bands it has nothing in, and a 6581's
+  quiet combinations 5 to 13 dB too loud over 1 kHz. The cure is an
+  edge placed within its step, which is the chip's cost again; not
+  begun.
 - The 6581's high-pass and band-pass let some 17 dB under the pass
   band through where they should stop, in the reference; the
   clock's stop. Its triangle has even harmonics 35 dB down (the
@@ -996,7 +1005,9 @@ the sample's 400 tunes at both rates.
 Owed: the tunes heard on a clock, a 6581's with the filter above
 all, since its curve is now two octaves higher in the middle of the
 register; the cost on a clock (the `clip:` line; 13 % of the
-processor before). Combined waveforms, as above.
+processor before; the host's is 5 % more a sample on average and up
+to a quarter more for a tune of combined waveforms, with 6 KB more
+flash and the stack as it was).
 
 ## The SID's samples by runs — built and measured on the bare bench board 2026-11-28; not heard
 

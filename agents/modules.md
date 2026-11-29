@@ -506,8 +506,13 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
 - `Chip` is a SID written for the clock. Three voices: accumulator,
   triangle with ring modulation, sawtooth, pulse, noise, sync, test
   bit, and the envelope with the chip's rate periods, exponential
-  decay and rate-counter wrap. A combined waveform is the AND of its
-  parts (`Voice::others`). Noise with
+  decay and rate-counter wrap. A combined waveform is each chip's
+  table (`sid/combined.rs`: 256 places a table, each a block of
+  sixteen values among its chip's, 5 KB in all), which
+  `cargo sid-chip --tables` makes with badline's model and
+  parameters, fitted to real chips and under the MIT licence, whose
+  notice is in both files; a 6581's sawtooth in one holds the
+  accumulator to its lower half (`Voice::halves`). Noise with
   another waveform empties the noise register (`Voice::shift`), and
   the test bit let go starts it again. The filter is a 6581's or an
   8580's by its cutoff curve, its resonance (`DAMPING_*`; a 6581's Q

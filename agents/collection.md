@@ -314,6 +314,7 @@ cargo sid-chip --only 'wave PT' --only noise   # the cases whose name has a text
 cargo sid-chip --only 'filt LP' --response     # what each filter did to every third of an octave
 cargo sid-chip --only curve --curve --rate 48000 --steps 2   # the low-pass's corner by the cutoff register
 cargo sid-chip --wav /tmp/chip --only sync     # each case's two sounds, to listen to
+cargo sid-chip --tables > /tmp/combined.rs     # the combined waveforms' tables, for core/src/sid/combined.rs
 ```
 
 A case is a few writes and a second of sound (`cases` in the
@@ -337,11 +338,18 @@ What to know of it:
   an edge lands on a step of a 64 000th of a second, so a narrow
   pulse and a voice synchronised to a faster one fold back under
   8 kHz.
-- A combined waveform is the AND of its parts on the clock, and
-  that is the largest thing the two differ in: 7 to 50 dB too loud
-  on a 6581, up to 19 dB on an 8580. The reference's are tables its
-  model makes with parameters fitted to real chips, both under the
-  GPL, so they are not the clock's to take (`PLAN.md`).
+- The clock's combined waveforms are not the reference's. Its
+  tables are its model's with parameters fitted to real chips, both
+  under the GPL, and not the clock's to take; the clock's come of
+  badline's model (https://github.com/elektronaut/badline, MIT),
+  another network of the converter's twelve lines fitted to other
+  chips' dumps, which `--tables` runs (`shapes` in the example,
+  with the licence's notice; the file made carries it too). The
+  command writes to its output and is built with the file it makes:
+  write elsewhere and copy. The two agree in level to a decibel or
+  two at 110 Hz; an 8580's pulse with the triangle at three quarters
+  of the width is 15 dB quieter on the clock, and the quiet
+  combinations of a 6581 are louder over 1 kHz, by the steps.
 - An envelope's two levels are apart by a window at an edge the
   reference's resampler delays; the times over half the top are the
   figure to read, and they agree to a window (4 ms).
