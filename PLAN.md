@@ -917,7 +917,7 @@ sample is still the one drawn from the old index. A converted tune
 of each fix heard on a clock. The check itself has no test (an example over a library the
 CI has not got); `sidc::calls` and each fix have theirs.
 
-## The SID chip against reSIDfp (step 3) — built 2026-11-29; heard on white-clock the same day; its cost on a clock not measured
+## The SID chip against reSIDfp (step 3) — built 2026-11-29; heard on white-clock the same day; its cost measured on the bare bench board
 
 The same writes given to the clock's chip and to reSIDfp, a feature
 at a time. reSIDfp is a library of its own on the host (`libresidfp`,
@@ -1061,10 +1061,25 @@ ear, which does not know the tunes, and like Audacious (libsidplayfp
 with reSIDfp) playing the same files, the pack page's player more so
 than the clock.
 
-Owed: the cost on a clock (the `clip:` line; 13 % of the
-processor before; the host's is 5 % more a sample on average and up
-to a quarter more for a tune of combined waveforms, with 6 KB more
-flash and the stack as it was).
+The cost on a clock, measured 2026-11-29 on the bare bench board
+(`another-bench`, `packs/sidbench.bin`, 30 s a clip, a buzzer's
+clips, with the two sections' after this one built): a point or two
+more than before the chip was held to the reference. No underrun or
+stray position in any; the longest chunk 10.4 ms of its 16.
+
+| 30 s on `another-bench` | by runs, before | now |
+| --- | --- | --- |
+| "Donkey Kong" (8580), 16 kHz, 4 steps | 13.1 % | 14.3 |
+| the same, 31 250, 2 steps (the default) | 17.9 | 19.4 |
+| the same, 31 250, 4 steps | 24.6 | 26.5 |
+| "Turn'n'burn" (6581), 16 kHz, 4 steps | 14.7 | 15.8 |
+| the same, 31 250, 2 steps | 19.5 | 20.8 |
+| "Lightforce" (6581, the low-pass at full resonance), 31 250, 2 steps | | 19.9 |
+| "Nymph" (8580, combined waveforms, 401 frames a second), 31 250, 2 steps | | 23.4 |
+| "Warped Speeds" (8580, frames of 0.52 ms), 31 250, 2 steps | | 43.9 |
+
+A tune whose frames are a few samples long has runs as short, and
+is the dear case: "Warped Speeds" takes 44 %, with no underrun.
 
 ## The 6581's filter opened by the signal — built 2026-11-29; heard in the page's player, not on a clock
 
@@ -1187,7 +1202,7 @@ song, a choice converted and the row's other options kept.
 
 Owed: nothing but the user's look at it.
 
-## A SID tune for two chips — built 2026-11-29; not on a clock
+## A SID tune for two chips — built 2026-11-29; its cost measured on the bare bench board, not heard
 
 A file that names a second chip's address (PSID 3 and 4; 364 of the
 collection's) is played in half today: the second chip's writes are
@@ -1233,8 +1248,14 @@ first; SHX's page as it has it), and all 35 tunes have the
 reference's registers at every call, the tune for two chips with
 them: 316 of the 325.
 
-Owed: the cost on a clock (one chip is 13 % of the processor) and a
-listen; `packs/2sid-speaker.bin` is eight such tunes for a speaker.
+The cost on a clock, measured 2026-11-29 on the bare bench board
+(30 s a clip, the default 31 250 samples and 2 steps but where
+said; one chip is 19 to 21 % there): "Simple" (two 6581s) 23.4 %,
+31.5 at 4 steps and 16.7 at 16 kHz with 4; "Crank Powered Async
+Loader" (two 8580s) 30.0 %. No underrun or stray position.
+
+Owed: a listen; `packs/2sid-speaker.bin` is eight such tunes for a
+speaker.
 
 ## Checks still owed
 
