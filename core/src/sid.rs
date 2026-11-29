@@ -132,11 +132,21 @@ const RATE_WRAP: u32 = 0x8000 << 8;
 /// Real chips differ from one to the next by a factor of two.
 const CUTOFF_6581: [u16; 17] = [480, 515, 545, 1010, 2300, 5300, 8100, 13000, 15000, 17000, 18000, 19000, 20000, 20000, 20000, 20000, 20000];
 /// An 8580's cutoff is a straight line from this to this more at the
-/// register's top, measured the same way.
-const CUTOFF_8580_MIN: u32 = 94;
+/// register's top, 6.95 Hz a step: reSIDfp's, by where its
+/// resonance's peak is for a sine swept through it. At nought it
+/// passes next to nothing; a tune's bass is often the resonance at a
+/// register of ten or twenty, where 90 Hz more is another note.
+const CUTOFF_8580_MIN: u32 = 3;
 const CUTOFF_8580_SPAN: u32 = 14_226;
 /// 2π in Q16.
 const TWO_PI: u64 = 411_775;
+/// The clock cycles between two of a frame's writes to a voice's
+/// control and envelope registers, in 256ths: the record has them at
+/// one instant, and a routine's are a dozen cycles apart or more. A
+/// gate opened under a slow attack that the next write makes a fast
+/// one finds the rate counter past the new period, and the note waits
+/// for it to go round, 33 ms: tunes shorten a drum's noise by that.
+const BETWEEN: u32 = 12 << 8;
 /// The filter's coefficient is held to 1 (10 kHz at four steps a
 /// sample, 5 kHz at two): the loop is stable at every resonance under it, and the
 /// output has nothing over 8 kHz anyway.

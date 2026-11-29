@@ -930,7 +930,7 @@ at the clock's rate and steps (`sid::Probe`, the chip alone, behind
 a steady sound's level and its spectrum by third-octave bands, an
 envelope's level over time, a filter's corner, lift and pass band
 from noise through it. Nothing sample by sample: the two resample
-differently. 196 cases on each chip (`agents/collection.md`).
+differently. 200 cases on each chip (`agents/collection.md`).
 
 What agreed as it was: the four waveforms' levels and spectra (to
 0.3 dB), noise at every pitch, ring modulation, sync, the volume's
@@ -949,9 +949,8 @@ What did not, and is fixed, each with its test:
   where it is stable, so the top cutoffs are 2 to 4 dB duller at
   6 kHz than the reference's. Its pass band is 3.7 dB under the
   sound past it and its high-pass 6.3 dB.
-- *The 8580's filter.* The cutoff is 94 Hz and 6.95 Hz a step of
-  the register (it was 6.1 and nought at nought, where the filter
-  passed nothing), the resonance 2 to the power of (4 - r) / 8, a Q
+- *The 8580's filter.* The cutoff is 6.95 Hz a step of the register
+  from next to nothing at nought (it was 6.1 a step), the resonance 2 to the power of (4 - r) / 8, a Q
   to 2.6 where the clock stopped at 1.7. A sawtooth through each
   mode is now within a decibel.
 - *Noise with another waveform* empties the noise register: the
@@ -980,6 +979,19 @@ What did not, and is fixed, each with its test:
   on an 8580, but for its pulse with the triangle at three quarters
   of the width, 15 dB quieter: the two were fitted to different
   chips.
+
+A correction (2026-11-29): the 8580's cutoff was first given 94 Hz
+at nought, read off noise's corners, which are too coarse at the
+bottom. A tune for two 8580s whose bass is the resonance at a
+register of 16 (Space Monkeys) had it at 205 Hz for the reference's
+110, and was heard on white-clock as having no bass. The line now
+starts at 3 Hz, by the resonance's peak for a sine swept through
+the reference (6.56 Hz a step of the register at every cutoff to
+512); the tune's bands are then the reference's within a decibel to
+4 kHz, and `cargo sid-chip` has a pulse through the low-pass at four
+cutoffs under 64 with the resonance at its top, an 8580's within
+1.3 dB from 16 up. A 6581's there is 16 dB under the reference at
+2 kHz: not looked into.
 
 What is left, and why:
 

@@ -223,6 +223,15 @@ fn cases(curve: bool) -> Vec<Case> {
             out.push(Case { name: format!("saw 110 through {name} cutoff {cutoff:03x}"), kind: Kind::Wave, writes: w, seconds: 1.2, from: 0.2 });
         }
     }
+    // And a bass as tunes make one: a pulse through the low-pass at
+    // the bottom of the register with the resonance at its top, where
+    // the cutoff is the note. (The noise's corners are too coarse
+    // down here to say where the cutoff is.)
+    for cutoff in [0x008u16, 0x010, 0x020, 0x040] {
+        let mut w = vec![(0.0, 21, (cutoff & 7) as u8), (0.0, 22, (cutoff >> 3) as u8), (0.0, 23, 0xF1), (0.0, 24, 0x10 | 15)];
+        w.extend(voice(0.0, 0, freq(55.0), 0x600, 0x00, 0xF0, 0x41));
+        out.push(Case { name: format!("pulse 55 through LP res 15 cutoff {cutoff:03x}"), kind: Kind::Wave, writes: w, seconds: 1.2, from: 0.2 });
+    }
     // The volume first, and the rest when the reference's output has
     // settled (a case that sets the volume itself has it then too).
     for case in &mut out {
