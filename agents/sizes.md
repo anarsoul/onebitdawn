@@ -190,6 +190,17 @@ beside it, and every figure above is that frame with a flash read
 (the boot) or the heartbeat's log (running) on top: the tasks' own
 depth was under it. `main`'s frame is 3360 bytes now.
 
+With the SID chip (2026-11-29, the same board, the stack at 89 376
+bytes, the pack of sixteen SID clips): the boot 8100, and 9224 at
+the deepest in two hours of four alarms rung to the time-out, 51
+previews, the pages, `/api` and an mDNS lookup four times a minute,
+25 saves, a refused firmware and a refused pack, MQTT connected; no
+panic, no underrun, no watchdog trip. The figure is 7988 for 37
+minutes, 8168 from an alarm on a SID clip and 9224 from the 64th
+minute, in a minute of a SID clip previewed with the pages asked
+over it; the same clip previewed earlier did not reach it, and why
+that minute did is not known.
+
 So 80 KB of it is never touched, and the running firmware goes
 deepest; some 4 KB of either figure is `esp-storage`'s sector on the
 stack under a read of the flash. Not seen: the

@@ -629,6 +629,13 @@ the two uploads and a firmware refused. The running firmware now
 goes deeper than the boot, and half of the boot's depth is
 `esp-storage`'s sector on the stack under a read.
 
+2026-11-29, the same board on `809ef3e` with the pack of sixteen SID
+clips: 9224 at the deepest in two hours of the same load and a
+refused firmware and pack, the boot 8100 again; no panic, underrun
+or watchdog trip (`agents/sizes.md`). The 460 bytes over the 8764
+came in one minute, a SID clip previewed with the pages asked over
+it, and not at the refused pack a minute before; not explained.
+
 Owed: the rollback of `ota::init` (the third boot not confirmed)
 and the access point with this build, neither run.
 
