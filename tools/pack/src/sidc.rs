@@ -1232,8 +1232,8 @@ impl Cpu {
     /// is to go by where the second never does (`convert`).
     fn state(&mut self) -> (u128, u128) {
         let next = self.cycles.max(self.due);
-        let first = if self.reads & (OTHER - 1) != 0 { self.third.state(next, self.reads) } else { [0; 3] };
-        let second = if (self.reads / OTHER) & (OTHER - 1) != 0 { self.second_third.state(next, self.reads / OTHER) } else { [0; 3] };
+        let first = if self.reads & (OTHER - 1) != 0 { self.third.state(next, self.reads) } else { [0; 4] };
+        let second = if (self.reads / OTHER) & (OTHER - 1) != 0 { self.second_third.state(next, self.reads / OTHER) } else { [0; 4] };
         let (mut h1, mut h2) = (0x243F_6A88_85A3_08D3u64, 0x1319_8A2E_0370_7344u64);
         let mut mix = |w: u64| {
             h1 = (h1 ^ w).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(31);
@@ -1909,6 +1909,30 @@ mod tests {
         let clip = convert(&file, &Shape::new(Output::Speaker), &mut notes).unwrap();
         let frames = u32::from_le_bytes(clip[20..24].try_into().unwrap());
         assert_eq!(frames, 513, "{notes:?}");
+    }
+
+    #[test]
+    fn a_tune_that_reads_the_noise_goes_round_with_the_whole_register() {
+        // Called by the timer every 4096 cycles, the play routine
+        // copies the low bit of voice 3's noise to register 0: the
+        // register of 23 bits is not where it was in any ten
+        // minutes, so the tune goes round by its memory and says so.
+        #[rustfmt::skip]
+        let mut file = psid(0x14, &[
+            0x4C, 0x0C, 0x10,                   // JMP $100C
+            0xAD, 0x1B, 0xD4, 0x29, 0x01,       // LDA $D41B, AND #$01
+            0x8D, 0x00, 0xD4, 0x60,             // STA $D400, RTS
+            0xA9, 0xFF, 0x8D, 0x04, 0xDC,       // LDA #$FF, STA $DC04
+            0xA9, 0x0F, 0x8D, 0x05, 0xDC,       // LDA #$0F, STA $DC05
+            0xA9, 0x10, 0x8D, 0x0F, 0xD4,       // LDA #$10, STA $D40F
+            0xA9, 0x80, 0x8D, 0x12, 0xD4, 0x60, // LDA #$80, STA $D412, RTS
+        ]);
+        file[0x15] = 1;
+        let mut shape = Shape::new(Output::Speaker);
+        shape.plain = true;
+        let mut notes = Vec::new();
+        convert(&file, &shape, &mut notes).unwrap();
+        assert!(notes.iter().any(|n| n.contains("by its memory")), "{notes:?}");
     }
 
     #[test]

@@ -1340,6 +1340,12 @@ noise by runs is the noise by samples.
 `cargo sid-check` over the sample at 30 s is line for line what it
 was, 389 of the 400 the same.
 
+The review's second pass found the noise register's top three bits
+left out of that state (shifted past the word), which let a tune that
+reads the noise go round where it had not: the register has a word of
+its own, and a test holds every bit of each part to the state. The
+1622 tunes convert as they did.
+
 Owed: nothing heard on a clock.
 
 ## Checks still owed

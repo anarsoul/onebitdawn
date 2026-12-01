@@ -270,18 +270,19 @@ impl Third {
     /// `ENVELOPE`): one it never looks at does not come round with
     /// the tune, the noise register above all, which a running
     /// oscillator shifts whatever its waveform.
-    pub fn state(&mut self, at: u64, parts: u16) -> [u64; 3] {
+    pub fn state(&mut self, at: u64, parts: u16) -> [u64; 4] {
         // Brought up to it for good, as a read would: a voice the
         // routine has left alone is not gone over again at each call.
         self.advance(at);
         let v = &*self;
-        let mut out = [0; 3];
+        let mut out = [0; 4];
         if parts & OSCILLATOR != 0 {
             out[0] = v.acc as u64 | (v.acc2 as u64) << 24 | (v.control as u64) << 48 | (v.late as u64) << 56;
             out[1] = v.freq as u64 | (v.freq2 as u64) << 16 | (v.width as u64) << 32;
         }
         if parts & NOISE != 0 {
-            out[1] |= (v.noise as u64) << 44;
+            // All 23 bits of it.
+            out[3] = v.noise as u64;
         }
         if parts & ENVELOPE != 0 {
             out[2] = v.rate as u64 | (v.every as u64) << 15 | (v.gone as u64) << 23 | (v.stage as u64) << 31 | (v.held as u64) << 33 | (v.level as u64) << 34 | (v.attack_decay as u64) << 42 | (v.sustain_release as u64) << 50 | (v.control as u64 & 1) << 58;
@@ -298,6 +299,48 @@ pub const ENVELOPE: u16 = 4;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_state_has_every_bit_of_what_is_read() {
+        // Two voices that differ in one bit of a part differ in the
+        // state with that part, and in no other.
+        let state = |change: &dyn Fn(&mut Third), parts| {
+            let mut v = Third::new(false);
+            change(&mut v);
+            v.state(0, parts)
+        };
+        let same = |change: &dyn Fn(&mut Third), parts| state(change, parts) == state(&|_| {}, parts);
+        for bit in 0..23 {
+            assert!(!same(&|v| v.noise ^= 1 << bit, NOISE), "noise bit {bit}");
+            assert!(same(&|v| v.noise ^= 1 << bit, OSCILLATOR | ENVELOPE));
+        }
+        for bit in 0..24 {
+            assert!(!same(&|v| v.acc ^= 1 << bit, OSCILLATOR), "oscillator bit {bit}");
+            assert!(!same(&|v| v.acc2 ^= 1 << bit, OSCILLATOR), "voice 2's bit {bit}");
+            assert!(same(&|v| v.acc ^= 1 << bit, NOISE | ENVELOPE));
+        }
+        for bit in 0..16 {
+            assert!(!same(&|v| v.freq ^= 1 << bit, OSCILLATOR));
+            assert!(!same(&|v| v.freq2 ^= 1 << bit, OSCILLATOR));
+        }
+        for bit in 0..12 {
+            assert!(!same(&|v| v.width ^= 1 << bit, OSCILLATOR));
+        }
+        for bit in 0..15 {
+            assert!(!same(&|v| v.rate ^= 1 << bit, ENVELOPE), "rate bit {bit}");
+        }
+        for bit in 0..8 {
+            assert!(!same(&|v| v.level ^= 1 << bit, ENVELOPE));
+            assert!(!same(&|v| v.attack_decay ^= 1 << bit, ENVELOPE));
+            assert!(!same(&|v| v.sustain_release ^= 1 << bit, ENVELOPE));
+            assert!(!same(&|v| v.control ^= 1 << bit, OSCILLATOR), "control bit {bit}");
+            assert!(!same(&|v| v.every ^= 1 << bit, ENVELOPE));
+            assert!(!same(&|v| v.gone ^= 1 << bit, ENVELOPE));
+        }
+        assert!(!same(&|v| v.held = false, ENVELOPE));
+        assert!(!same(&|v| v.stage = Stage::Attack, ENVELOPE));
+        assert!(!same(&|v| v.late = true, OSCILLATOR));
+    }
 
     #[test]
     fn the_oscillator_is_where_its_frequency_put_it() {
