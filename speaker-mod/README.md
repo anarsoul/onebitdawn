@@ -132,7 +132,7 @@ for an amplifier"), the filters' figures and the drawings in
 `bench/pdm-amp.md`.
 
 For a PAM8302 board (Adafruit's, or the CJMCU-832 taken as its copy),
-on paper, the boards not having arrived:
+as designed on paper; what the built adapters changed is below:
 
 ```
 GPIO10 ─────────────────────────────┬──────── SD
@@ -175,9 +175,24 @@ matched: "noticeably cleaner". A slight background noise and the
 Wi-Fi's clicks at rest, which is what the shutdown pin is for.
 Nothing measured.
 
+**On the adapters with the filter** (2026-11-30, SuperMini v2 and
+Zero v4 in `adapter/`): it works, with two changes to the above.
+
+- Do not fit the 3.3 kΩ to ground (R3 in the drawing, R6 on the
+  adapter): with it the amplifier is not loud enough at its loudest.
+  The trimmer is then the only divider, and near its top a clip at
+  full scale may clip.
+- The amplifier board goes under the adapter, not on top of it: on
+  top it meets the lid's speaker holder and the lid does not close.
+  With a 27 mm speaker the case closes.
+
+The shutdown pin does its work there, with the board's pull-up off:
+no clicks from the Wi-Fi at rest, and no click of the amplifier's own
+when it turns on or off.
+
 Still to come, with the PAM8302: the level at its input, the hiss on
-a silent clip and with Wi-Fi busy, the shutdown pin's own click if it
-has one, and the start of a sound after it.
+a silent clip and with Wi-Fi busy, and whether the start of a sound
+is cut after the amplifier wakes.
 
 ## The model of the S8550 stage, and why it is pessimistic
 

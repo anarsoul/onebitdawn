@@ -90,6 +90,10 @@ neither part:
   the collector's falling edge (a slope with 10 kΩ) and makes the
   buzzer louder.
 
+The default pack on a stock circuit (no diode, R5 at 10 kΩ), heard
+by the user 2026-11-30: very quiet and indistinct. The mod is
+required for the clips.
+
 The mod was four parts until 2026-11-17, with RBE (2.2 kΩ from Q1's
 base to its emitter) and a BAT42 from GPIO5 to 3.3 V. The user's scope
 that day, on a clock's board:
@@ -122,7 +126,10 @@ user's bench, 2026-11-17:
 
 For a clock with an amplifier in place of the buzzer's stage; the
 `output` setting chooses it. Nothing here is measured yet: the design
-and its figures are `bench/pdm-amp.md` until it is built and heard.
+and its figures are `bench/pdm-amp.md`. The adapters with the filter
+work (the user, 2026-11-30), with the divider's resistor to ground
+(R6) left off, as not loud enough with it; the amplifier is soldered
+under the adapter, the lid's speaker holder being in the way above.
 
 - Push-pull, at rest driven low. The tones' LEDC is silent there at a
   duty of 0 %, and a clip's stream goes out with no inverter, its
@@ -156,8 +163,10 @@ and its figures are `bench/pdm-amp.md` until it is built and heard.
 ## Amplifier shutdown (GPIO10)
 
 The shutdown pin of the amplifier behind the line output, a PAM8302A's
-SD: push-pull, high is on. Built 2026-11-18, nothing soldered or
-heard; the wiring is `bench/pdm-amp.md`, "The shutdown pin".
+SD: push-pull, high is on. Heard on the adapters with a PAM8302
+board, its pull-up off (the user, 2026-11-30): no clicks from the
+Wi-Fi at rest and none of the amplifier's own at the edges of a
+sound. The wiring is `bench/pdm-amp.md`, "The shutdown pin".
 
 - Why: at rest the amplifier makes the Wi-Fi's traffic heard as faint
   clicks (the user, 2026-11-18, a PAM8403 on a breadboard).

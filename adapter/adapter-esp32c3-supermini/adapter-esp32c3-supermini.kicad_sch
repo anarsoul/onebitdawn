@@ -4438,7 +4438,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(in_pos_files yes)
-		(dnp no)
+		(dnp yes)
 		(fields_autoplaced yes)
 		(uuid "7fa60c06-201a-4d5a-8868-d71cb8b4428d")
 		(property "Reference" "R6"
@@ -5244,7 +5244,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(in_pos_files yes)
-		(dnp no)
+		(dnp yes)
 		(fields_autoplaced yes)
 		(uuid "d5c14d25-baf5-4f51-8e1d-5eac6c37408b")
 		(property "Reference" "R7"

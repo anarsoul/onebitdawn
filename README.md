@@ -81,11 +81,11 @@ display and differs in these ways:
 | --- | --- |
 | HU-058 or HU-058SE kit | the display half comes preassembled; the through-hole side is what you build. Sold on AliExpress as "DIY KIT Electronic Clock LED Microcontroller Soldering Exercise" (links in the [HU-058_ESPHome](https://github.com/misterblack1/HU-058_ESPHome) README). Get this one rather than the pricier HU-058D "ESP8266 IoT Colorful WiFi Clock Kit": the 8051 and the ESP-01S both go unused either way, and the D is untested here |
 | ESP32-C3 module | an ESP32-C3 SuperMini **Plus**, the one with an antenna socket, with a small external antenna, is the one to get; a plain ESP32-C3 SuperMini or a Waveshare ESP32-C3-Zero works too, with weaker Wi-Fi. One adapter design for each footprint |
-| adapter PCB | KiCad projects and gerbers in `adapter/adapter-esp32c3-zero` and `adapter/adapter-esp32c3-supermini`; two layers, 1.6 mm, any board house. The tested boards are `gerbers_clock_zero_v3.zip` and `gerbers_clock_supermini_v1.zip`; `gerbers_clock_zero_v4.zip` and `gerbers_clock_supermini_v2.zip` add the line output's filter and a header for an amplifier, and are ordered but not yet built or tested. Or order it from [PCBWay](https://www.pcbway.com/project/shareproject/esp32c3_adapter_for_HU_058_clock_e419ee2a.html), which supports this project |
+| adapter PCB | KiCad projects and gerbers in `adapter/adapter-esp32c3-zero` and `adapter/adapter-esp32c3-supermini`; two layers, 1.6 mm, any board house. `gerbers_clock_zero_v3.zip` and `gerbers_clock_supermini_v1.zip` are the plain boards; `gerbers_clock_zero_v4.zip` and `gerbers_clock_supermini_v2.zip` add the line output's filter and a header for an amplifier ([`speaker-mod/`](speaker-mod/README.md)), and are some 6 mm wider. All four are built and work. On the two with the filter do not fit R6. `gerbers_clock_supermini_v3.zip` and `gerbers_clock_zero_v5.zip` are those two drawn again, 48.8 and 49.8 mm wide, with the amplifier's header turned so that the amplifier's board lies across the clock, clear of the lid's speaker socket, and R6 marked not fitted; they are ordered and not built yet. Or order it from [PCBWay](https://www.pcbway.com/project/shareproject/esp32c3_adapter_for_HU_058_clock_e419ee2a.html), which supports this project |
 | pin header | the one that comes with the module |
 | 2 × 10 kΩ 0603 resistors, ideally 1 % | R1 and R2 on the adapter; only needed for the temperature and light sensors |
 | 10 µF 25 V electrolytic capacitor | replaces the kit's C3, optional but recommended |
-| 1N4148 diode, a 5.1 kΩ resistor | the buzzer mod: optional, but the clips do not sound good without it |
+| 1N4148 diode, a 5.1 kΩ resistor | the buzzer mod: needed for the clips, optional for the beeps and the note melodies |
 | 5 V USB power supply | 1 A recommended; 500 mA works |
 
 ### The clock board
@@ -128,11 +128,11 @@ contacts and there is clearance under the adapter, fit the socket and
 the adapter is removable; if not, solder the adapter's header straight
 into the U4 footprint.
 
-**The buzzer mod, optional:** two changes that make the alarm louder
-and cleaner. The beeps and the note melodies are fine on a stock
-board; the [clips](#clips) are not, so do the mod if you want them:
-without it they are quiet and distorted. The firmware is the same
-either way.
+**The buzzer mod:** two changes that make the alarm louder and
+cleaner. The beeps and the note melodies are fine on a stock board;
+the [clips](#clips) are not: without the mod they are very quiet and
+indistinct, so it is required if you want them. The firmware is the
+same either way.
 
 - A flyback diode, a 1N4148 will do, across the buzzer's two pins on
   the solder side: the cathode (the end with the band) to the pin Q1's
@@ -288,8 +288,8 @@ and the web installer writes it, or the same made for a speaker if
 the clock has one; a pack of your own tunes is made
 [in the browser](https://anarsoul.github.io/onebitdawn/pack/) or with
 the `onebitdawn-pack` command of a release. The default clips are made for a clock with
-[the buzzer mod](#the-clock-board); a stock board plays them, but not
-well.
+[the buzzer mod](#the-clock-board); on a stock board they are very
+quiet and indistinct.
 
 The clips are other people's music and not under this project's
 licence; [`clips/README.md`](clips/README.md) credits each and has

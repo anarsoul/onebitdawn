@@ -20,9 +20,9 @@ so far. `ARCHITECTURE.md` is the firmware as it is.
 - [x] An install of an image with no token, the access point's setup,
   then a token set with the PIN: test-clock, 2026-11-17 ("An install
   from nothing" in `HISTORY.md`). The web installer itself is the last item's.
-- [ ] The default pack heard on a stock buzzer circuit (no diode, R5
-  at 10 kΩ), and the README's wording on the mod by what is heard.
-  Heard so far: a modded buzzer and a speaker, both good.
+- [x] The default pack heard on a stock buzzer circuit (no diode, R5
+  at 10 kΩ), 2026-11-30: very quiet and indistinct. The README now
+  says the mod is required for the clips.
 - [x] The installer no longer offers v0.1 to v0.4 (`OLD` in
   `docs/index.html`); live with the next tag.
 - [x] A pack maker a user can use, one command and one web page:
@@ -221,7 +221,7 @@ Owed: the hardened build looked at on white-clock, which has it
 since the evening of 2026-11-26; the name from Windows, and after
 the network's access point restarts.
 
-## A line output on the adapter for an amplifier — the setting built and heard 2026-11-18; the shutdown pin built, not checked; the adapters ordered 2026-11-19
+## A line output on the adapter for an amplifier — the setting built and heard 2026-11-18; the adapters and the shutdown pin built and heard 2026-11-30, R6 left off; SuperMini v3 and Zero v5, with J2 turned, ordered 2026-11-30
 
 The user's idea (2026-11-15): an amplifier in place of Q1, fed the
 converter's bits through a filter on the adapter.
@@ -307,13 +307,30 @@ picks up from the Wi-Fi at rest.
 
 **The adapters with the filter** (drawn and ordered by the user
 2026-11-19): SuperMini v2 and Zero v4 in `adapter/`. R4 2.2 kΩ, C1
-4.7 nF, R5 10 kΩ, C2 2 nF, R6 3.3 kΩ to ground; R3 10 kΩ from GPIO10
+4.7 nF, R5 10 kΩ, C2 2 nF, R6 3.3 kΩ to ground (not fitted, see
+below); R3 10 kΩ from GPIO10
 to ground; J2 in the PAM8302 board's order (A+, A−, SD, 5 V, GND); R7
 a 0 Ω link between socket pins 16 and 14 for an HU-058D only. R4 is
 at the filter, not the pin, to keep the high-impedance track away
 from the antenna. 6.5 mm (SuperMini) and 5.7 mm (Zero) wider than the
 old 40.5 mm. With a PAM8302 board and its trimmer: a division of
 0.152, −3 dB at 15.7 kHz, −38 dB at 250 kHz.
+
+**The adapters built** (the user, 2026-11-30), both, with a PAM8302
+board that has its trimmer: electrically all of it works.
+
+- R6 is left off: with it the loudest setting is not loud enough.
+  Without it the trimmer and the amplifier's input are the divider:
+  about 0.35 at the trimmer's top and −3 dB near 19 kHz, by the
+  figures of `bench/pdm-amp.md`, not measured. A full-scale clip is
+  then over the amplifier's clipping level at the top of the trimmer.
+- The amplifier does not go on top of the adapter, as was meant: the
+  lid's speaker holder is in its way and the lid does not close. It
+  is soldered under the adapter, and with a 27 mm speaker the case
+  closes.
+- The shutdown pin works with the amplifier board's pull-up taken
+  off: no clicks from the Wi-Fi at rest, and no click of the
+  amplifier's own at the edges of a sound heard. It is kept.
 
 Owed:
 
@@ -329,15 +346,26 @@ Owed:
   alarm with each, no hold during a converter clip.
 - The PAM8302 (differential input) heard; the level at its input; the
   hiss with a silent clip and with Wi-Fi busy.
-- The shutdown pin on a PAM8302: high from before a sound to after it
+- The shutdown pin on a scope: high from before a sound to after it
   (a melody, a clip, a clip cut short, a ring with its gaps);
-  untouched on `buzzer`; the Wi-Fi's clicks gone; the amplifier's own
-  click at the edges, which decides whether this is kept; the start
-  of a sound not cut; a reset with and without the pull-down; the
-  Zero's LED.
-- The adapters: each fits its case, the filter's output, the
-  amplifier on J2 with its pull-up off, and whether R6 must be 2.7 kΩ
-  for a PAM8302 with no trimmer (`bench/pdm-amp.md`).
+  untouched on `buzzer`; the start of a sound not cut, which settles
+  `AMP_WAKE`; a reset; the Zero's LED.
+- The adapters: the filter's output without R6 on a scope, whether
+  a full-scale clip clips at the trimmer's top. R6 is the user's to
+  mark not fitted in KiCad: done on both.
+- SuperMini v3 and Zero v5 (the user, 2026-11-30), ordered the same
+  day, not built. The same circuit, R6 and R7 marked not fitted, +5 V 0.4 mm
+  wide from the socket to the module's pad and on to J2. Drawn first
+  40.4 mm wide, as the boards without the filter, with J2 along the
+  edge: the amplifier's board, 24 mm long from its header, then
+  reaches the lid's speaker socket (33 mm across, in the middle), so
+  J2 is turned by 90° and the amplifier lies across the clock.
+  Both are drawn so, J2 a row along the clock with the filter under
+  it: SuperMini v3 48.8 mm wide (v2 is 47.0), Zero v5 49.8 (v4 is
+  46.2). Owed: both built, and that each fits its case with the
+  amplifier on; the
+  thermometer steady while a clip plays on the line (GPIO20's track
+  passes the NTC's on the SuperMini, a millimetre off).
 
 ## `knee=auto`: the limiter's knee fitted to a tune, a speaker's choice of four, and the installer's third sound — built 2026-11-24, on `next`; heard in the page's player, not on a clock; the release workflow not run
 

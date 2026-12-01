@@ -92,10 +92,19 @@ The load on node b is R3, the trimmer's 10 kΩ and the amplifier's
   ±4.0 V, 11.3 kHz. With 3.3k it would sit on the clipping threshold.
   Such a board needs 100 nF in each input if it has none.
 
+On the adapters (the user, 2026-11-30) R3, their R6, is left off:
+with it the loudest was not loud enough. The load on node b is then
+the trimmer and the amplifier, 6.6 kΩ: a division of 0.35 at the
+trimmer's top, 1.15 V peak to peak for full-scale PDM, over the
+clipping threshold, and −3 dB near 19 kHz with the adapters' C2 of
+2 nF. Computed, not measured.
+
 ## The shutdown pin
 
-Planned 2026-11-18, the firmware built the same day, nothing soldered
-or heard: the PAM8302s have not arrived.
+Planned 2026-11-18, the firmware built the same day. Heard on the
+adapters 2026-11-30 (the user), a PAM8302 board with its pull-up
+off: no clicks from the Wi-Fi at rest, none of the amplifier's own at
+the edges of a sound.
 
 At rest the amplifier amplifies what the Wi-Fi puts on its input, as
 very quiet clicks when the clock sends or receives (the user, on the
