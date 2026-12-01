@@ -236,13 +236,6 @@ pub const DEFAULT_TX_POWER_QDBM: i8 = match option_env!("WIFI_TX_POWER_QDBM") {
 /// own buffers, so a slot costs a few bytes of heap.
 pub const WIFI_RX_QUEUE_FRAMES: usize = 32;
 
-/// Consecutive gateway probe failures, with the link still up and after
-/// the gateway has answered at least once since boot, before the firmware
-/// blanks the panel and resets itself. Probes are 30 s apart, so 10 is
-/// five minutes. The first-answer condition keeps a router that never
-/// answers ping from rebooting the clock every five minutes.
-pub const PROBE_RESET_FAILURES: u32 = 10;
-
 /// The Wi-Fi driver's MTU, `ESP_RADIO_CONFIG_WIFI_MTU` in
 /// `.cargo/config.toml` (esp-radio's default is 1492), read here too so
 /// the probe follows it. The largest frame the clock sends: the access
@@ -267,16 +260,14 @@ pub const WIFI_MTU: usize = match option_env!("ESP_RADIO_CONFIG_WIFI_MTU") {
 pub const PROBE_PAYLOAD_BYTES: usize = WIFI_MTU - 14 - 20 - 8;
 const _: () = assert!(PROBE_PAYLOAD_BYTES >= 64 && WIFI_MTU <= 1492, "ESP_RADIO_CONFIG_WIFI_MTU must be 106 to 1492");
 
-/// Consecutive failed connects after which the station is reset, and
-/// the span from the first failure of the run that does the same. The
-/// driver avoids the access point that last dropped it and will keep
-/// trying another that cannot hear the clock; a reset clears that. It
-/// fires whether or not a scan showed a candidate, so with every access
-/// point down the clock resets every `CONNECT_RESET_SECS` until one is
-/// back, which costs a dark blink and nothing else now that the time is
-/// carried across the reset.
-pub const CONNECT_RESET_ATTEMPTS: u32 = 10;
-pub const CONNECT_RESET_SECS: u64 = 180;
+/// How long the station's network may be not good before the firmware
+/// blanks the panel and resets itself (`net::Health`): no address, or
+/// no answer from a gateway that has answered since boot. With every
+/// access point down, or the DHCP server, the clock therefore resets
+/// this often until it is back, which costs a dark blink and nothing
+/// else now that the time is carried across the reset. Six of the
+/// probe's periods.
+pub const NETWORK_RESET_SECS: u32 = 180;
 
 /// NTP server, resolved through the DHCP-supplied DNS.
 pub const NTP_SERVER: &str = "pool.ntp.org";

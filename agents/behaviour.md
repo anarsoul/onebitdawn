@@ -370,18 +370,22 @@ the flag, so the clock comes back as an access point.
   not step a setting with its second event.
 - Set mode times out after 15 s, ringing after 5 minutes.
 
-Self-heal, each ending in a reset with the panel blanked first:
+Self-heal, a reset with the panel blanked first:
 
-- Once the gateway has answered a ping, ten failed probes in a row
-  (five minutes) with the link still up
-  (`config::PROBE_RESET_FAILURES`). The probe is a ping of the largest
-  frame the clock sends (`config::PROBE_PAYLOAD_BYTES`, 498 bytes at
-  the 540-byte MTU), because a marginal uplink passes short frames
-  while full ones fail.
-- Ten failed connects in a row or three minutes of them
-  (`config::CONNECT_RESET_ATTEMPTS`, `CONNECT_RESET_SECS`), because
-  the driver avoids the access point that last dropped it and only a
-  reset clears that.
+- The station's network not good for three minutes
+  (`config::NETWORK_RESET_SECS`, `net::Health`). Good is an address
+  and the gateway's answer to the probe; until the gateway has
+  answered once since boot, an address alone, so a router that never
+  answers a ping resets nothing. No address is never good: connects
+  that keep failing, an association with no lease and a lease run out
+  are that one case. The driver has states only a reset clears (it
+  avoids the access point that last dropped it; a station it calls
+  connected can pass nothing).
+- The probe, every 30 s, is a ping of the largest frame the clock
+  sends (`config::PROBE_PAYLOAD_BYTES`, 498 bytes at the 540-byte
+  MTU), because a marginal uplink passes short frames while full
+  ones fail.
+- A clock with no network stored, in station mode, is not reset.
 - The boot line and the heartbeat carry the count since power-up.
 - A self-heal due while the alarm rings waits for the ring to end, by
   a press or its timeout.

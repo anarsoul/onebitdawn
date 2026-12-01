@@ -201,6 +201,9 @@ must keep.
   the time carried.
 - A station that cannot join never turns into an access point by
   itself.
+- The station's self-heal is one rule, `core`'s `net::Health`, asked
+  by `probe_task` alone: nothing else counts failures towards a
+  reset.
 - The RTC watchdog is fed by `watchdog_task` alone, on the thread
   executor, never from an interrupt or the interrupt executor: a feed
   must prove everything above it gave the CPU back. A task checks in
@@ -215,10 +218,10 @@ must keep.
 The pure modules live in `core/src/`. Those with no hardware half
 (`aip33628`, `auth`, `config`, `form`, `melody`, `panel`, `settings`,
 `tz`, `ui`) the firmware re-exports from `src/lib.rs`, so firmware
-code says `crate::settings`. Eleven
+code says `crate::settings`. Twelve
 modules are split, the pure half in `core/src/` and the hardware half
 in `src/` under the same name: `buttons`, `clock`, `carry`, `http`,
-`ota`, `pack`, `clip`, `mqtt`, `mdns`, `sensors`, `watchdog`; the hardware
+`ota`, `pack`, `clip`, `mqtt`, `mdns`, `net`, `sensors`, `watchdog`; the hardware
 half imports what it needs from `onebitdawn_core` and re-exports the
 types its callers use. The players (`adpcm`, `xm`, `sid`, `ay`,
 `pt3`, `refs`, `shape`) are not re-exported: the firmware reaches
@@ -237,6 +240,7 @@ its `#[cfg(test)] mod tests`. The full account of each file is
 | `core/src/http.rs` | the head parser, `admit`, `RESPONSE_BUF`, `PAGE_MAX` |
 | `core/src/mqtt.rs` | topics, routes, `SET_KEYS`, the discovery payload |
 | `core/src/mdns.rs` | the mDNS responder's messages: `respond`, `announce` |
+| `core/src/net.rs` | the station's self-heal rule: `Health`, told what the probe saw |
 | `core/src/melody.rs` | the note melodies and the clip table at run time |
 | `core/src/pack.rs` | the clip pack's layout and checks |
 | `core/src/clip.rs` | `Player`, `Beeper`, `Stream`, the ring's `Pacer` |

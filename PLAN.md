@@ -1417,8 +1417,8 @@ decided against, with the date.
 
 Bugs, in rough order of value:
 
-- **Self-heal is unreachable once the lease expires on a dead
-  uplink.** `probe_task` starts each iteration with
+- ~~**Self-heal is unreachable once the lease expires on a dead
+  uplink.**~~ Built 2026-12-01, seen on test-clock. `probe_task` starts each iteration with
   `stack.wait_config_up()` (`net.rs:328`); when the lease expires
   embassy-net clears the address, no probe is sent, the streak
   freezes, the link is still up and no connect fails, so the clock
@@ -1426,7 +1426,8 @@ Bugs, in rough order of value:
   needs a link to die in the last minutes of its lease. Fix, if
   wanted: `with_timeout(PROBE_PERIOD, wait_config_up())`, a period
   with the link up and no address scored as a lost ping, and the
-  streak logic moved into `core` under test.
+  streak logic moved into `core` under test. The section of that
+  date in `HISTORY.md` is what was built.
 - ~~**`POST /play` during an alarm silences it.**~~ Fixed
   2026-11-17: `buzzer::preview` and `stop_preview` do nothing while
   the alarm rings ("A preview never interrupts the alarm" in
@@ -1440,8 +1441,9 @@ Gaps:
   on the panel" regardless. Fix: keep the pending PIN in `Ui` and
   show it when the mode returns to clock within `PIN_TTL_MS`, or log
   that it was not shown.
-- **The connect budget is cleared by an association that does not
-  survive.** `failures` and `first_failure` reset on any
+- ~~**The connect budget is cleared by an association that does not
+  survive.**~~ Built 2026-12-01 in the same section, seen on
+  test-clock: the budget is gone. `failures` and `first_failure` reset on any
   `connect_async` success, so an access point that associates and
   drops the station before DHCP finishes gives a loop in which
   neither budget fires and the probe never arms. Fix: clear the
@@ -1458,8 +1460,9 @@ Nits:
 - **First change on an empty flash writes the default record.** With
   `stored == None` the compare in `persist_task` is skipped. Fix:
   compare against the defaults when nothing was loaded.
-- **A persistent `set_config` failure loops outside the connect
-  budget.** The error path at `net.rs:162-166` sleeps and retries
+- ~~**A persistent `set_config` failure loops outside the connect
+  budget.**~~ Built 2026-12-01 in the same section: no address, the
+  one rule's case. The error path at `net.rs:162-166` sleeps and retries
   without touching `failures`. Unlikely to matter.
 - **`FIRMWARE_VERSION` goes into JSON and HTML unescaped.** It is
   `git describe`, so a tag with `"` or `<` breaks `/api` and the

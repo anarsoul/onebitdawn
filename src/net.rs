@@ -34,6 +34,8 @@ use sntpc::{NtpContext, get_time};
 use sntpc_net_embassy::UdpSocketWrapper;
 use sntpc_time_embassy::EmbassyTimestampGenerator;
 
+use onebitdawn_core::net::{Health, Seen};
+
 use crate::form::Network;
 use crate::settings::{Credentials, Hostname, Text};
 use crate::{clock, config, dhcpd, dnsd, heal, mdns, mqtt, ota, settings};
@@ -66,6 +68,8 @@ pub fn rssi() -> Option<i8> {
 /// actually passes traffic.
 const PROBE_PERIOD: Duration = Duration::from_secs(30);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+// A lost frame or two must not be a reset.
+const _: () = assert!(config::NETWORK_RESET_SECS as u64 >= 4 * PROBE_PERIOD.as_secs());
 
 /// Wait after the driver reports the station connected before DHCP
 /// starts. The driver says connected before it can pass a frame, so a
@@ -377,13 +381,14 @@ fn publish_rssi(controller: &WifiController<'static>) {
 /// Keep the station connected, and run DHCP only while it is. The stack
 /// starts with no IPv4 configuration; it is switched on `LINK_SETTLE`
 /// after each connect and off at each disconnect, so the first discover
-/// of every connection goes out on a link that can carry it. A run of
-/// `config::CONNECT_RESET_ATTEMPTS` failed connects, or one lasting
-/// `config::CONNECT_RESET_SECS`, resets the chip through `heal::reset`.
+/// of every connection goes out on a link that can carry it. It connects
+/// and reconnects and decides nothing: a station that stays of no use
+/// is `probe_task`'s to reset, which sees it as no address.
 pub async fn wifi_task(mut controller: WifiController<'static>, stack: Stack<'static>) -> ! {
     let creds = settings::get().wifi;
     if creds.is_none() {
         error!("wifi: no network stored or built in, staying offline");
+        OFFLINE.store(true, Ordering::Relaxed);
         loop {
             Timer::after(Duration::from_secs(3600)).await;
         }
@@ -393,6 +398,7 @@ pub async fn wifi_task(mut controller: WifiController<'static>, stack: Stack<'st
         Ok(c) => c,
         Err(e) => {
             error!("wifi: bad credentials: {e:?}");
+            OFFLINE.store(true, Ordering::Relaxed);
             loop {
                 Timer::after(Duration::from_secs(3600)).await;
             }
@@ -401,13 +407,8 @@ pub async fn wifi_task(mut controller: WifiController<'static>, stack: Stack<'st
 
     let mut power = None;
 
-    // Failed connects in a row, and when the run of them started. A
-    // run that reaches either limit ends in `heal::reset`: the driver,
-    // left to choose (a scan that heard nothing), avoids the access
-    // point that last dropped it and can keep trying one that cannot
-    // hear the clock, which only a reset clears.
+    // Failed connects in a row, for the log.
     let mut failures: u32 = 0;
-    let mut first_failure: Option<Instant> = None;
     loop {
         apply_tx_power(&mut controller, &mut power);
         if let Err(e) = controller.set_config(&cfg) {
@@ -432,21 +433,10 @@ pub async fn wifi_task(mut controller: WifiController<'static>, stack: Stack<'st
             Ok(info) => {
                 info!("wifi: connected to {} channel {}", Bssid(info.bssid), info.channel);
                 failures = 0;
-                first_failure = None;
             }
             Err(e) => {
                 failures += 1;
-                let since = first_failure.get_or_insert_with(Instant::now).elapsed();
-                warn!(
-                    "wifi: connect failed: {e:?}{} (attempt {failures} of {}, {} s of {})",
-                    failure_hint(&e),
-                    config::CONNECT_RESET_ATTEMPTS,
-                    since.as_secs(),
-                    config::CONNECT_RESET_SECS
-                );
-                if failures >= config::CONNECT_RESET_ATTEMPTS || since.as_secs() >= config::CONNECT_RESET_SECS {
-                    heal::reset(format_args!("no connection after {failures} attempts over {} s", since.as_secs())).await
-                }
+                warn!("wifi: connect failed: {e:?}{} ({failures} in a row)", failure_hint(&e));
                 Timer::after(RECONNECT_DELAY).await;
                 continue;
             }
@@ -608,6 +598,10 @@ const PROBE_BUF: usize = config::PROBE_PAYLOAD_BYTES + 64;
 /// the task's future stays small.
 static PROBE_PAYLOAD: [u8; config::PROBE_PAYLOAD_BYTES] = [0x5a; config::PROBE_PAYLOAD_BYTES];
 
+/// Set by `wifi_task` when it has no network to join and stays
+/// offline: there is nothing a reset would heal.
+static OFFLINE: AtomicBool = AtomicBool::new(false);
+
 /// Ping the gateway every `PROBE_PERIOD` while the stack has an address,
 /// with a full-size frame (`config::PROBE_PAYLOAD_BYTES`) so the probe
 /// fails when page-sized frames fail, not only when everything does.
@@ -615,65 +609,91 @@ static PROBE_PAYLOAD: [u8; config::PROBE_PAYLOAD_BYTES] = [0x5a; config::PROBE_P
 /// A router that never answers ping shows up as a failure every period
 /// from the first minute, which is its own answer.
 ///
-/// Self-heal: once the gateway has answered at least once, a run of
-/// `config::PROBE_RESET_FAILURES` failures while the driver still reports
-/// the link up means the station is connected but passes no traffic, and
-/// the only thing known to clear that is a reset (`heal::reset`). With
-/// the link down nothing is done: the Wi-Fi task is already reconnecting.
+/// Self-heal: what each period saw (no address, an answer, none) goes
+/// to `Health`, the one rule for a station of no use, and the network
+/// not good for `config::NETWORK_RESET_SECS` is `heal::reset`. The
+/// wait for an address is a period long at most, so a station with no
+/// address is seen as that and not waited out.
 pub async fn probe_task(stack: Stack<'static>) -> ! {
-    let mut armed = false;
+    let mut health = Health::new(Instant::now().as_secs() as u32);
     let mut rx_meta = [IcmpPacketMetadata::EMPTY; 2];
     let mut rx_buf = [0u8; PROBE_BUF];
     let mut tx_meta = [IcmpPacketMetadata::EMPTY; 2];
     let mut tx_buf = [0u8; PROBE_BUF];
     let mut pinger = PingManager::new(stack, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
     loop {
-        stack.wait_config_up().await;
-        let Some(gateway) = stack.config_v4().and_then(|c| c.gateway) else {
-            Timer::after(PROBE_PERIOD).await;
+        if OFFLINE.load(Ordering::Relaxed) {
+            Timer::after(Duration::from_secs(3600)).await;
             continue;
-        };
-        let mut params = PingParams::new(gateway);
-        params
-            .set_payload(&PROBE_PAYLOAD)
-            .set_count(1)
-            .set_timeout(PROBE_TIMEOUT)
-            .set_rate_limit(Duration::from_millis(0));
-        bump(&PROBE_SENT);
-        match pinger.ping(&params).await {
-            Ok(rtt) => {
-                let streak = PROBE_STREAK.load(Ordering::Relaxed);
-                PROBE_STREAK.store(0, Ordering::Relaxed);
-                // A gateway that answers means a freshly installed image
-                // has its network; it will not be rolled back.
-                ota::confirm();
-                if streak > 0 {
-                    info!("probe: gateway {gateway} back after {streak} failures, rtt {} ms", rtt.as_millis());
-                }
-                if !armed {
-                    armed = true;
-                    info!(
-                        "probe: gateway {gateway} answers a {}-byte ping in {} ms; self-heal armed at {} failures",
-                        config::PROBE_PAYLOAD_BYTES,
-                        rtt.as_millis(),
-                        config::PROBE_RESET_FAILURES
-                    );
-                }
-            }
-            Err(e) => {
-                bump(&PROBE_FAILED);
-                let streak = bump(&PROBE_STREAK);
-                warn!("probe: gateway {gateway} unreachable: {e:?} ({streak} in a row)");
-                if armed && streak >= config::PROBE_RESET_FAILURES && stack.is_link_up() {
-                    heal::reset(format_args!(
-                        "gateway {gateway} unreachable for {streak} probes ({} s) with the link up",
-                        streak as u64 * PROBE_PERIOD.as_secs()
-                    ))
-                    .await
-                }
-            }
         }
-        Timer::after(PROBE_PERIOD).await;
+        // The wait was the period when it ran out.
+        let (seen, pause) = if with_timeout(PROBE_PERIOD, stack.wait_config_up()).await.is_err() {
+            (Seen::NoAddress, false)
+        } else if let Some(gateway) = stack.config_v4().and_then(|c| c.gateway) {
+            (ping(&mut pinger, gateway, health.armed()).await, true)
+        } else {
+            (Seen::Address, true)
+        };
+        let now = Instant::now().as_secs() as u32;
+        if let Some(bad) = health.see(now, seen) {
+            heal::reset(format_args!(
+                "no working network for {bad} s, {} now with the link {}",
+                seen.text(),
+                if stack.is_link_up() { "up" } else { "down" }
+            ))
+            .await
+        }
+        if seen == Seen::NoAddress {
+            warn!(
+                "probe: no address with the link {}, {} s of {} without a working network",
+                if stack.is_link_up() { "up" } else { "down" },
+                health.bad_for(now),
+                config::NETWORK_RESET_SECS
+            );
+        }
+        if pause {
+            Timer::after(PROBE_PERIOD).await;
+        }
+    }
+}
+
+/// One probe of the gateway, logged and counted. `armed` is whether it
+/// has answered before, for the line that says the self-heal now
+/// watches it.
+async fn ping(pinger: &mut PingManager<'_>, gateway: Ipv4Address, armed: bool) -> Seen {
+    let mut params = PingParams::new(gateway);
+    params
+        .set_payload(&PROBE_PAYLOAD)
+        .set_count(1)
+        .set_timeout(PROBE_TIMEOUT)
+        .set_rate_limit(Duration::from_millis(0));
+    bump(&PROBE_SENT);
+    match pinger.ping(&params).await {
+        Ok(rtt) => {
+            let streak = PROBE_STREAK.load(Ordering::Relaxed);
+            PROBE_STREAK.store(0, Ordering::Relaxed);
+            // A gateway that answers means a freshly installed image
+            // has its network; it will not be rolled back.
+            ota::confirm();
+            if streak > 0 {
+                info!("probe: gateway {gateway} back after {streak} failures, rtt {} ms", rtt.as_millis());
+            }
+            if !armed {
+                info!(
+                    "probe: gateway {gateway} answers a {}-byte ping in {} ms; self-heal watches it, {} s without an answer is a reset",
+                    config::PROBE_PAYLOAD_BYTES,
+                    rtt.as_millis(),
+                    config::NETWORK_RESET_SECS
+                );
+            }
+            Seen::Answered
+        }
+        Err(e) => {
+            bump(&PROBE_FAILED);
+            let streak = bump(&PROBE_STREAK);
+            warn!("probe: gateway {gateway} unreachable: {e:?} ({streak} in a row)");
+            Seen::Lost
+        }
     }
 }
 

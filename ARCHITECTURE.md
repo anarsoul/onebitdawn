@@ -37,8 +37,8 @@ shape everything else:
 | root (`onebitdawn`) | the tasks and drivers around it: `src/*.rs` and `src/bin/main.rs`. `src/lib.rs` re-exports the `core` modules that have no hardware half, and a split module's hardware half re-exports the pure types its callers need, so firmware code says `crate::…`; the players are reached through `core`'s `clip` |
 
 A module with both halves has the same name in each crate (`clock`,
-`carry`, `http`, `ota`, `pack`, `buttons`, `clip`, `mqtt`, `sensors`,
-`watchdog`): types
+`carry`, `http`, `ota`, `pack`, `buttons`, `clip`, `mqtt`, `net`,
+`sensors`, `watchdog`): types
 and rules in `core/src/`, the peripheral and the task in `src/`.
 Build-time configuration (credentials, timezone, token, clips) is read
 by `core/src/config.rs` and `core/build.rs`.
@@ -254,8 +254,10 @@ the carry record first:
 
 - `heal::reboot`: `/reload`, MQTT's `reload` command, after an OTA or
   a clip pack upload.
-- `heal::reset`: the self-heal, when the gateway stops answering or
-  connects keep failing; waits out a ringing alarm.
+- `heal::reset`: the self-heal, when the station's network has not
+  been good for `NETWORK_RESET_SECS` (`core`'s `net::Health`, told by
+  `probe_task` each period whether there is an address and whether
+  the gateway answers); waits out a ringing alarm.
 - `heal::switch_mode`: between station and access point, by the
   button hold, `/ap`, the setup form, or the persist task once a
   changed network is saved; starts the carry record over, with no

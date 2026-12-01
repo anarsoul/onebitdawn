@@ -4251,3 +4251,53 @@ the chip's measured cost. What it would catch today is a tune like
 no guard is built.
 
 Owed: nothing here; the two lines in `PLAN.md`'s backlog.
+
+## A station with no working network heals by one rule — 2026-12-01; verified on test-clock
+
+An architecture review had five proposals. Two were taken, both cut
+down (the other is the section after); a harness for the upload, stop and reset orderings, `core`'s
+statics moved to the firmware and `form.rs` split name no fault and
+were not planned.
+
+Two findings of the backlog's second pass (the connect budget
+cleared by an association, the probe waiting for an address for
+ever) and the case between them: a station associated with no
+address had no budget counting and no probe sent, and stayed so
+until power was cut. A third counter beside the two was designed
+first and dropped as three counters in two tasks, each cleared and
+gated its own way. Decided instead:
+
+- **One rule, `core`'s `net::Health`: the network not good for
+  `config::NETWORK_RESET_SECS` (180 s) is `heal::reset`.** Good is an
+  address and the gateway's answer to the probe; until the gateway
+  has answered once since boot, an address alone, so a router that
+  never answers a ping resets nothing, and a gateway gone for good
+  costs one reset. `probe_task` asks it once a period, waiting for
+  an address no longer than that.
+- **`wifi_task` decides nothing**: its budget and the three
+  constants are gone. Failed connects, an association with no
+  lease, a lease run out, a silent gateway and a `set_config` that
+  keeps failing are one case. Where it stays offline (no network
+  stored, in station mode) the rule is not asked.
+- One limit for what were 180 s of connects and ten probes: a silent
+  gateway now resets after six. The link being up is not asked.
+
+What it costs: with the DHCP server down, or a router more than
+three minutes in coming back, the clock resets every three minutes,
+as it did with every access point down. An unconfirmed image counts
+those boots, so an update made while DHCP is down is rolled back at
+the third.
+
+On test-clock, by the serial log: a boot on the home network resets
+nothing; a network that does not exist, a failed connect every
+8.5 s and the reset at 180.5 s, twice running, the count carried;
+the host's access point with no DHCP server, associated and reset at
+180.5 s; the same with DHCP and the access point's address then
+moved away, six probes lost with the link up and the reset 192 s
+after the last answer, the boot after it taking the new lease.
+
+Learned on the bench: an nvs erase takes the board's `tx_power`
+with it, and test-clock cannot join at the default; its seed is
+`WIFI_TX_POWER_QDBM=44`.
+
+Owed: nothing.

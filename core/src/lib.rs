@@ -29,6 +29,7 @@ pub mod http;
 pub mod mdns;
 pub mod melody;
 pub mod mqtt;
+pub mod net;
 pub mod ota;
 pub mod pack;
 pub mod panel;

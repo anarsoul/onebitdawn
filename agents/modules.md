@@ -810,11 +810,19 @@ activate, reboot; `VERSION` from `build.rs`.
   (a new choice each time; the driver chooses only when the scan heard
   nothing), and a transmit-power ceiling.
 - A minute RSSI line. Connect failures are logged with their meaning
-  (`wrong password?`, `no such network in range`), with a budget that
-  ends in `heal::reset`.
+  (`wrong password?`, `no such network in range`); `wifi_task` only
+  connects and reconnects.
 - DHCP is switched on 500 ms after each connect and off at disconnect.
-- The link and address monitor, the gateway ping probe with the
-  self-heal trigger, SNTP, a DHCP renew on a hostname change.
+- The link and address monitor, SNTP, a DHCP renew on a hostname
+  change.
+- `probe_task`: once a period, no address (it waits for one no
+  longer than that), or the gateway pinged; what it saw goes to
+  `Health` and its verdict is `heal::reset`.
+
+**`core/src/net.rs`**: `Health`, the self-heal rule, pure: the uptime
+of the last good period and whether the gateway has ever answered;
+`see` takes a `Seen` and answers when the network has not been good
+for `NETWORK_RESET_SECS`.
 - The boot's `Mode`, the access-point task (AP+STA, scans on request
   into the network list) and its static stack config.
 
@@ -900,6 +908,9 @@ Covered:
   notes-only pick that follows, the clip
   pack's layout with every refusal, the melody table with and without
   a pack.
+- The network: the self-heal rule, each way a station is of no use
+  to its reset at the limit, and the router that never answers a
+  ping to none.
 - Time: the calendar arithmetic, the POSIX TZ parser with its rejects
   and the 2026 transitions of both hemispheres, the UI's alarm, grace,
   skip and daylight-saving logic.

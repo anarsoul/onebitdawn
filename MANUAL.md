@@ -385,6 +385,17 @@ its settings page (or in the setup form) and the names are apart. On a
 router that keeps DHCP names the name works bare or with the
 router's suffix as well.
 
+A clock that has had no working network for three minutes resets
+itself, the panel dark for a moment and the time and the alarm
+carried across: no address from the router, or no answer from a
+gateway that has answered a ping since the clock started. So with the
+router off, or its DHCP, the panel blinks every three minutes until
+it is back; the clock goes on keeping the time and rings its alarm,
+and a reset that falls due while the alarm rings waits for it to end.
+A router that never answers a ping resets nothing. The clock never
+turns into the access point by itself: that is the 10 s hold of both
+buttons, or the system page.
+
 The clock answers a browser only under its own address or its
 hostname, alone or with `.lan` or `.local` (`http://clock.lan/`), and
 takes a form only from its own pages, so a web page elsewhere cannot
