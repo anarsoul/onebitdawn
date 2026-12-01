@@ -395,7 +395,7 @@ pub fn scan(file: &[u8], song: usize, seconds: f64) -> Scan {
     }
 
     let ntsc = head.ntsc();
-    let mut cpu = Cpu::loaded(&head, ntsc);
+    let mut cpu = Cpu::loaded(&head, ntsc, [head.is_8580(), head.second_8580()]);
     cpu.probe = Some(Box::new(Probe::new(head.load..head.load + head.data.len())));
     let mut counter = Counter { features: core::mem::take(&mut out.features), met: Vec::new() };
     let taken = |cpu: &mut Cpu| {

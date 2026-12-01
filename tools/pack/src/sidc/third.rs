@@ -257,7 +257,43 @@ impl Third {
         self.advance(at);
         self.level
     }
+
+    /// Whether the noise is in what the oscillator gives now.
+    pub fn noisy(&self) -> bool {
+        self.control & 0x80 != 0
+    }
+
+    /// What a later read depends on, as it is at cycle `at`: two of
+    /// these alike at the cycles two calls begin read alike from
+    /// there on, given the same writes (`Cpu::state`). The parts are
+    /// those the routine has read (`OSCILLATOR`, `NOISE`,
+    /// `ENVELOPE`): one it never looks at does not come round with
+    /// the tune, the noise register above all, which a running
+    /// oscillator shifts whatever its waveform.
+    pub fn state(&mut self, at: u64, parts: u16) -> [u64; 3] {
+        // Brought up to it for good, as a read would: a voice the
+        // routine has left alone is not gone over again at each call.
+        self.advance(at);
+        let v = &*self;
+        let mut out = [0; 3];
+        if parts & OSCILLATOR != 0 {
+            out[0] = v.acc as u64 | (v.acc2 as u64) << 24 | (v.control as u64) << 48 | (v.late as u64) << 56;
+            out[1] = v.freq as u64 | (v.freq2 as u64) << 16 | (v.width as u64) << 32;
+        }
+        if parts & NOISE != 0 {
+            out[1] |= (v.noise as u64) << 44;
+        }
+        if parts & ENVELOPE != 0 {
+            out[2] = v.rate as u64 | (v.every as u64) << 15 | (v.gone as u64) << 23 | (v.stage as u64) << 31 | (v.held as u64) << 33 | (v.level as u64) << 34 | (v.attack_decay as u64) << 42 | (v.sustain_release as u64) << 50 | (v.control as u64 & 1) << 58;
+        }
+        out
+    }
 }
+
+/// The parts of `Third::state`.
+pub const OSCILLATOR: u16 = 1;
+pub const NOISE: u16 = 2;
+pub const ENVELOPE: u16 = 4;
 
 #[cfg(test)]
 mod tests {

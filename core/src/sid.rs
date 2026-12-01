@@ -325,10 +325,14 @@ impl Voice {
         let plain = c & TEST == 0 && !needs;
         // Nothing to hear for the whole run: the envelope is held at
         // nought, or the voice goes nowhere.
-        let silent = sum.is_none() || (stands && self.env == 0);
-        if plain && (silent && !lends || sum.is_some() && matches!(c & 0xF0, PULSE | SAWTOOTH | TRIANGLE)) {
+        // (But not noise with another waveform while its register
+        // has a bit left: each shift writes that waveform's noughts
+        // back as the accumulator has them then, `shift`, which is
+        // heard when the noise is next alone. A few shifts empty it.)
+        let silent = (sum.is_none() || (stands && self.env == 0)) && !lends && !(c & NOISE != 0 && c & 0x70 != 0 && self.noise != 0);
+        if plain && (silent || sum.is_some() && matches!(c & 0xF0, PULSE | SAWTOOTH | TRIANGLE)) {
             let from = self.acc;
-            if silent && !lends {
+            if silent {
                 if !stands {
                     for _ in 0..steps / over {
                         self.envelope(cycles);
@@ -1748,6 +1752,28 @@ mod tests {
                 assert!(got == want, "{steps} steps, fast {fast}, {some} a run");
                 // All but a sample a frame, and the ones asked for alone.
                 assert!(runs > want.len() * 4 / 5, "{runs} of {}", want.len());
+            }
+        }
+    }
+
+    #[test]
+    fn noise_shifted_unheard_under_a_sawtooth_is_the_same_by_runs() {
+        // Noise with the sawtooth, the envelope at nought: the
+        // register is shifted with the sawtooth's noughts written
+        // back as they are at each shift, by runs as by samples,
+        // which is heard when the gate opens on the noise alone, if
+        // that is before the register is empty: a frame of 512
+        // cycles is two shifts.
+        let a: &[(u8, u8)] = &[(1, 0x10), (4, 0xA0), (6, 0xF0), (24, 0x0F)];
+        let b: &[(u8, u8)] = &[(4, 0x81)];
+        for (steps, fast) in [(0, 0), (2, 1)] {
+            let mut tune = clip(&[(a, 1), (b, 20)], 1);
+            tune[16..20].copy_from_slice(&512u32.to_le_bytes());
+            (tune[38], tune[39]) = (steps, fast);
+            let want = samples(&tune, 5_000);
+            assert!(want.iter().any(|s| s.unsigned_abs() > 1000));
+            for some in [BLOCK, 5] {
+                assert!(by_runs(&tune, want.len(), some).0 == want, "{steps} steps, fast {fast}, {some} a run");
             }
         }
     }

@@ -564,7 +564,15 @@ does nothing for PCM (HISTORY.md, 2026-11-16).
   wait and a call waits several (`UNIT`, `PARTS` in `sidc.rs`),
   with no change to the clip's format. A chip past the first that
   the file names (`Head::others`) is left out. Where a tune goes round
-  is found by the memory and the chip's registers, not by voice 3.
+  is found by the memory and the chips' registers, and by what the
+  routine has read of the things that go by the cycle (`Cpu::reads`,
+  `Cpu::state`): voice 3's oscillator, noise and envelope, the bus,
+  the timers, each as it will be when the next call begins; where
+  that never comes round in the 600 s, by the memory and the first
+  chip's registers alone, with the first round's readings played
+  again and the clip's note saying so. The
+  machine's chips are the models the clip is played on (`model=`),
+  not the file's.
   The machine is the reference's driver's (`Cpu::loaded`, `init`,
   `play`): the registers it calls a routine with, the memory it and
   a loaded program leave, the bank register and the memory under the

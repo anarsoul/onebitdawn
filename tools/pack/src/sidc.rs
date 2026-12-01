@@ -406,8 +406,31 @@ struct Cpu {
     /// The 6502 with memory alone, for the test that holds its
     /// instructions to another's: no bank register, no bus.
     bare: bool,
+    /// What the routine has read that goes by the cycle and is not in
+    /// the memory: the parts of voice 3 (`third::OSCILLATOR` and the
+    /// others, the second chip's `OTHER` times those), `BUS`,
+    /// `TIMERS`. It is what `state` has to tell apart as well.
+    reads: u16,
     /// What a scan watches the routine with; the converter has none.
     probe: Option<Box<scan::Probe>>,
+}
+
+/// The kinds of `Cpu::reads` past the first chip's voice 3: the
+/// second chip's by this, the bus's leftover, CIA 1's timers and
+/// their flags.
+const OTHER: u16 = 8;
+const BUS: u16 = 64;
+const TIMERS: u16 = 128;
+
+/// What a read of voice 3's oscillator (`$1B`) or envelope reads.
+fn parts(register: u16, voice: &third::Third) -> u16 {
+    if register != 0x1B {
+        third::ENVELOPE
+    } else if voice.noisy() {
+        third::OSCILLATOR | third::NOISE
+    } else {
+        third::OSCILLATOR
+    }
 }
 
 impl Cpu {
@@ -453,6 +476,7 @@ impl Cpu {
             started: 0,
             under: vec![0; 0x1000],
             bare: false,
+            reads: 0,
             probe: None,
         }
     }
@@ -484,11 +508,11 @@ impl Cpu {
         if let Some(which) = self.other(addr) {
             // The second chip's voice 3 as the first's; nothing else
             // of it, and nothing of a chip that is not played.
-            return match addr & 0x1F {
-                0x1B if which == 0 && self.two => self.second_third.oscillator(self.cycles),
-                0x1C if which == 0 && self.two => self.second_third.level(self.cycles),
-                _ => 0,
-            };
+            if which != 0 || !self.two || !matches!(addr & 0x1F, 0x1B | 0x1C) {
+                return 0;
+            }
+            self.reads |= OTHER * parts(addr & 0x1F, &self.second_third);
+            return if addr & 0x1F == 0x1B { self.second_third.oscillator(self.cycles) } else { self.second_third.level(self.cycles) };
         }
         if (0xD400..0xD800).contains(&addr) {
             // The paddles are not there (all ones), voice 3 is read
@@ -499,18 +523,25 @@ impl Cpu {
             }
             let value = match register {
                 0x19 | 0x1A => 0xFF,
-                0x1B => self.third.oscillator(self.cycles),
-                0x1C => self.third.level(self.cycles),
-                _ if self.cycles < self.fades => return self.bus,
-                _ => return 0,
+                0x1B | 0x1C => {
+                    self.reads |= parts(register, &self.third);
+                    if register == 0x1B { self.third.oscillator(self.cycles) } else { self.third.level(self.cycles) }
+                }
+                _ => {
+                    self.reads |= BUS;
+                    return if self.cycles < self.fades { self.bus } else { 0 };
+                }
             };
             (self.bus, self.fades) = (value, self.cycles + self.linger);
             return value;
         } else if addr == 0xDC04 {
+            self.reads |= TIMERS;
             return self.timer() as u8;
         } else if addr == 0xDC05 {
+            self.reads |= TIMERS;
             return (self.timer() >> 8) as u8;
         } else if addr == 0xDC0D {
+            self.reads |= TIMERS;
             return self.flags_read();
         } else if addr == 0xD012 {
             // The raster line: something that moves, for a routine
@@ -592,8 +623,11 @@ impl Cpu {
 
     /// A machine with the tune in it, before its init routine: the
     /// memory as a player's driver leaves it, CIA 1's timer A at the
-    /// count of the machine's sixty interrupts a second.
-    fn loaded(head: &Head, ntsc: bool) -> Self {
+    /// count of the machine's sixty interrupts a second. `models` is
+    /// whether each chip is an 8580: the file's, or what the clip is
+    /// to be played on, which is what a routine that reads the chip
+    /// must find.
+    fn loaded(head: &Head, ntsc: bool, models: [bool; 2]) -> Self {
         let mut cpu = Cpu::new();
         // The memory nothing has written, as the reference's machine
         // powers on with it past the pages its driver clears: runs
@@ -620,9 +654,9 @@ impl Cpu {
         let (.., timer) = if ntsc { NTSC } else { PAL };
         (cpu.mem[0xDC04], cpu.mem[0xDC05]) = (timer as u8, (timer >> 8) as u8);
         cpu.others = head.others;
-        cpu.third = third::Third::new(head.is_8580());
-        cpu.second_third = third::Third::new(head.second_8580());
-        cpu.linger = if head.is_8580() { LINGER.1 } else { LINGER.0 };
+        cpu.third = third::Third::new(models[0]);
+        cpu.second_third = third::Third::new(models[1]);
+        cpu.linger = if models[0] { LINGER.1 } else { LINGER.0 };
         cpu
     }
 
@@ -1180,10 +1214,26 @@ impl Cpu {
         Err(format!("the routine at ${addr:04X} does not return"))
     }
 
-    /// The machine's state as a number, for telling when one comes
-    /// round again: two chains over the memory and the chip's
-    /// registers, 128 bits between them.
-    fn state(&self) -> u128 {
+    /// The machine's state between two calls as two numbers, for
+    /// telling when one comes round again: two chains over the memory
+    /// and the first chip's registers, 128 bits between them, which
+    /// is the first number, and on over what else a call may find,
+    /// the second. That is the second chip's registers, the raster's
+    /// counter, how late the call
+    /// before ended, if it was, and what the routine has read so far
+    /// of the things that go by the cycle (`reads`), each as it will
+    /// be when the next call begins, since the cycles run are never
+    /// the same twice: voice 3's oscillator, noise and envelope, the
+    /// bus's leftover, the timers' places in their rounds. A thing
+    /// never read is left out, so that a tune which does not look is
+    /// not kept from going round by a voice 3 that never comes back
+    /// to where it was. The first number alone coming round is the
+    /// tune's own state doing so with the chip elsewhere: what there
+    /// is to go by where the second never does (`convert`).
+    fn state(&mut self) -> (u128, u128) {
+        let next = self.cycles.max(self.due);
+        let first = if self.reads & (OTHER - 1) != 0 { self.third.state(next, self.reads) } else { [0; 3] };
+        let second = if (self.reads / OTHER) & (OTHER - 1) != 0 { self.second_third.state(next, self.reads / OTHER) } else { [0; 3] };
         let (mut h1, mut h2) = (0x243F_6A88_85A3_08D3u64, 0x1319_8A2E_0370_7344u64);
         let mut mix = |w: u64| {
             h1 = (h1 ^ w).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(31);
@@ -1192,12 +1242,42 @@ impl Cpu {
         for chunk in self.mem.as_chunks::<8>().0.iter().chain(self.under.as_chunks::<8>().0) {
             mix(u64::from_le_bytes(*chunk));
         }
-        for chunk in self.sid.chunks(8) {
-            let mut w = [0u8; 8];
-            w[..chunk.len()].copy_from_slice(chunk);
-            mix(u64::from_le_bytes(w));
+        let words = |registers: &[u8; REGS]| -> Vec<u64> {
+            let whole = |chunk: &[u8]| {
+                let mut w = [0u8; 8];
+                w[..chunk.len()].copy_from_slice(chunk);
+                u64::from_le_bytes(w)
+            };
+            registers.chunks(8).map(whole).collect()
+        };
+        words(&self.sid).into_iter().for_each(&mut mix);
+        let by_memory = (h1 as u128) << 64 | h2 as u128;
+        let mut mix = |w: u64| {
+            h1 = (h1 ^ w).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(31);
+            h2 = (h2.rotate_left(27) ^ w).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (h2 >> 29);
+        };
+        words(&self.second).into_iter().for_each(&mut mix);
+        mix(self.raster as u64 | (self.reads as u64) << 8);
+        mix((self.cycles.saturating_sub(self.due)) % self.period.max(1));
+        first.into_iter().chain(second).for_each(&mut mix);
+        if self.reads & BUS != 0 && self.fades > next {
+            mix(self.bus as u64 | (self.fades - next) << 8);
         }
-        (h1 as u128) << 64 | h2 as u128
+        if self.reads & TIMERS != 0 {
+            // A timer that runs by itself: where it is in its round,
+            // and whether it has run out since its flag was read. One
+            // that calls the routine is where the call puts it.
+            if !self.timed && self.mem[0xDC0E] & 1 != 0 {
+                let round = self.latch() as u64 + 1;
+                mix((next % round) | ((next / round > self.flagged[0]) as u64) << 32);
+            }
+            if self.mem[0xDC0F] & 1 != 0 {
+                let round = (self.mem[0xDC06] as u64 | (self.mem[0xDC07] as u64) << 8) + 1;
+                let since = next - self.started;
+                mix((since % round) | ((since / round > self.flagged[1]) as u64) << 32);
+            }
+        }
+        (by_memory, (h1 as u128) << 64 | h2 as u128)
     }
 }
 
@@ -1535,7 +1615,7 @@ pub fn calls(file: &[u8], song: usize, seconds: f64) -> Result<Calls, String> {
     }
     let ntsc = head.ntsc();
     let (clock, ..) = if ntsc { NTSC } else { PAL };
-    let mut cpu = Cpu::loaded(&head, ntsc);
+    let mut cpu = Cpu::loaded(&head, ntsc, [head.is_8580(), head.second_8580()]);
     cpu.two = head.others[0] != 0;
     cpu.init(&head, song).map_err(|e| format!("init: {e}"))?;
     cpu.begun(&head, song, ntsc);
@@ -1604,7 +1684,7 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     let is_8580 = shape.model_8580.unwrap_or(head.is_8580());
     let second_8580 = shape.model_8580.unwrap_or(head.second_8580());
 
-    let mut cpu = Cpu::loaded(&head, ntsc);
+    let mut cpu = Cpu::loaded(&head, ntsc, [is_8580, second_8580]);
     cpu.two = shape.second && head.others[0] != 0;
     let two = cpu.two;
     cpu.init(&head, song)?;
@@ -1622,19 +1702,45 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     let mut seen: HashMap<u128, usize> = HashMap::new();
     let mut looped = None;
     let mut digis = 0;
+    // The first time the memory and the registers alone came round,
+    // with the chip or a timer the routine reads somewhere else:
+    // where to, and the frames, the samples and the notes there were.
+    // It is where the tune goes round if the whole state never does,
+    // which with a voice 3 left running it seldom would in ten
+    // minutes: the readings of the first round are then played again.
+    let mut by_memory: HashMap<u128, usize> = HashMap::new();
+    let mut near = None;
     while run < limit && frames.len() < CALLS {
         cpu.volume_writes = 0;
+        let reads = cpu.reads;
         let span = cpu.play(&head, song, ntsc)?;
+        if cpu.reads != reads {
+            // The states before it were told apart without what the
+            // routine has now begun to read.
+            seen.clear();
+        }
         spans.push(span);
         run += span;
         frames.push(core::mem::take(&mut cpu.writes));
         digis += (cpu.volume_writes > 4) as usize;
-        if shape.seconds == 0.0
-            && let Some(before) = seen.insert(cpu.state(), frames.len() - 1)
-        {
-            looped = Some(before + 1);
-            break;
+        if shape.seconds == 0.0 {
+            let (memory, whole) = cpu.state();
+            if let Some(before) = seen.insert(whole, frames.len() - 1) {
+                looped = Some(before + 1);
+                break;
+            }
+            if near.is_none()
+                && let Some(before) = by_memory.insert(memory, frames.len() - 1)
+            {
+                near = Some((before + 1, frames.len(), digis, cpu.notes.clone()));
+            }
         }
+    }
+    let nearly = looped.is_none() && near.is_some();
+    if nearly && let Some((to, len, then, notes)) = near {
+        frames.truncate(len);
+        spans.truncate(len);
+        (looped, digis, cpu.notes) = (Some(to), then, notes);
     }
     if digis > 0 {
         *cpu.notes.entry("writes the volume register many times a call (a sample?); the clock keeps the last of a frame's".into()).or_default() += digis;
@@ -1751,7 +1857,12 @@ pub fn convert(file: &[u8], shape: &Shape, notes: &mut Vec<String>) -> Result<Ve
     if frames.len() >= CALLS {
         notes.push(format!("stopped at {CALLS} calls"));
     }
-    let round = if found { format!("goes round from {:.1} s", spans[..looped].iter().sum::<u64>() as f64 / clock as f64) } else { "cut, starts over from the top".into() };
+    let round = if found {
+        let how = if nearly { " by its memory, with what it reads of the chip or a timer as the first time round" } else { "" };
+        format!("goes round from {:.1} s{how}", spans[..looped].iter().sum::<u64>() as f64 / clock as f64)
+    } else {
+        "cut, starts over from the top".into()
+    };
     notes.push(format!("{:.1} s, {round}; {} bytes, {unpacked} unpacked (the file is {})", ms as f64 / 1000.0, out.len(), file.len()));
     for (what, count) in &cpu.notes {
         notes.push(format!("not played: {what} ({count} times)"));
@@ -1766,6 +1877,61 @@ mod tests {
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// A PSID of one song, PAL, called by the screen, with its init
+    /// routine at $1000 and its play routine at $1003; `flags` is the
+    /// header's low byte of them (the machine and the chip).
+    fn psid(flags: u8, code: &[u8]) -> Vec<u8> {
+        let mut file = vec![0; 0x7C];
+        file[..4].copy_from_slice(b"PSID");
+        (file[5], file[7], file[8], file[10], file[12], file[13], file[15], file[17], file[0x77]) = (2, 0x7C, 0x10, 0x10, 0x10, 3, 1, 1, flags);
+        file.extend(code);
+        file
+    }
+
+    #[test]
+    fn a_tune_that_reads_voice_3_goes_round_when_voice_3_does() {
+        // The play routine copies voice 3's oscillator, a sawtooth of
+        // frequency $1000, to register 0, and its memory never
+        // changes. The oscillator is 3272 4096ths of its round on at
+        // each call, so it is where it was after 512 calls and not
+        // before, though the byte read comes again much sooner.
+        #[rustfmt::skip]
+        let file = psid(0x14, &[
+            0x4C, 0x0A, 0x10,                   // JMP $100A
+            0xAD, 0x1B, 0xD4, 0x8D, 0x00, 0xD4, // LDA $D41B, STA $D400
+            0x60,                               // RTS
+            0xA9, 0x10, 0x8D, 0x0F, 0xD4,       // LDA #$10, STA $D40F
+            0xA9, 0x20, 0x8D, 0x12, 0xD4, 0x60, // LDA #$20, STA $D412, RTS
+        ]);
+        let mut notes = Vec::new();
+        let clip = convert(&file, &Shape::new(Output::Speaker), &mut notes).unwrap();
+        let frames = u32::from_le_bytes(clip[20..24].try_into().unwrap());
+        assert_eq!(frames, 513, "{notes:?}");
+    }
+
+    #[test]
+    fn the_routine_reads_the_chip_the_clip_is_played_on() {
+        // Voice 3's sawtooth read a few cycles after the test bit let
+        // it go, which an 8580 gives a cycle late: with `model=8580`
+        // a file that asks for a 6581 is the file that asks for an
+        // 8580.
+        #[rustfmt::skip]
+        let code = [
+            0x60, 0xEA, 0xEA,                               // RTS
+            0xA9, 0xFF, 0x8D, 0x0E, 0xD4, 0x8D, 0x0F, 0xD4, // LDA #$FF, STA $D40E, STA $D40F
+            0xA9, 0x08, 0x8D, 0x12, 0xD4,                   // LDA #$08, STA $D412
+            0xA9, 0x20, 0x8D, 0x12, 0xD4,                   // LDA #$20, STA $D412
+            0xAD, 0x1B, 0xD4, 0x8D, 0x00, 0xD4, 0x60,       // LDA $D41B, STA $D400, RTS
+        ];
+        let mut shape = Shape::new(Output::Speaker);
+        (shape.seconds, shape.plain) = (1.0, true);
+        let new = convert(&psid(0x24, &code), &shape, &mut Vec::new()).unwrap();
+        let old = convert(&psid(0x14, &code), &shape, &mut Vec::new()).unwrap();
+        assert!(new != old);
+        shape.model_8580 = Some(true);
+        assert!(convert(&psid(0x14, &code), &shape, &mut Vec::new()).unwrap() == new);
     }
 
     #[test]

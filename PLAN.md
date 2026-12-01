@@ -848,8 +848,10 @@ chip. Each is held by `cargo sid-check` over the 470 and by a test.
    play samples); of the 23 that differed, 8 are now the same or
    differ in under a twentieth of the calls, by one step of a pulse
    width or a pitch, and the rest differ as much as they did. The
-   loop is still found by the memory and the registers alone, so a
-   tune that goes round plays the first round's readings again.
+   loop was still found by the memory and the registers alone, so a
+   tune that goes round played the first round's readings again
+   (changed 2026-12-01, "Three findings of a review of the SID
+   commits").
 4. *The timer.* A tune called by CIA 1's timer A that writes it
    while it plays is called at the new count from the call after
    the next (the timer takes its new number when it runs out). The
@@ -1291,6 +1293,54 @@ Loader" (two 8580s) 30.0 %. No underrun or stray position.
 
 Owed: a listen; `packs/2sid-speaker.bin` is eight such tunes for a
 speaker.
+
+## Three findings of a review of the SID commits (2026-12-01) — built; host tests and the collection, nothing heard
+
+A review of the commits of 2026-11-28 and 29 (`weekend-review.md`,
+not kept) found three faults; each was read against the code and
+holds, the second more narrowly than reported.
+
+- **The loop search did not see what the routine reads of the
+  chip.** `Cpu::state` hashed the memory and the first chip's
+  registers; a tune whose memory came round with voice 3, the bus or
+  a timer elsewhere was cut there. The whole state is now hashed as
+  well, as it will be when the next call begins: the second chip's
+  registers, the raster's counter, a call's lateness, and of voice 3
+  (oscillator, noise, envelope, each chip's), the bus and the timers
+  only what the routine has read so far (`Cpu::reads`; the states
+  before a first read are forgotten). Asking for all of it always
+  lost: a running oscillator shifts the noise register whatever its
+  waveform and its phase comes round in hours, and of the 1622 tunes
+  that read any of these (with the sample of 400) 148 were cut at
+  600 s, clips up to fifty times the size. So where the whole state
+  never comes round in the 600 s, the first round of the memory and
+  registers alone is taken as before, and the clip's note says so.
+  With that, 39 of the 1622 changed, all to a longer loop (Deceptor
+  20.7 s to 305.6 s, Jeep Command 136 s to 504 s; about half by a
+  frame or a few), none cut, none refused; one of the sample's 400.
+  The review's own file (a sawtooth of frequency 1, its round eleven
+  hours) still falls back to its 40 ms and is refused as under a
+  second: `seconds=` is the way for such a tune.
+- **A silent voice's noise under another waveform was shifted with
+  the last step's feedback** (`Voice::render`'s shortcut): the other
+  waveform's noughts go back into the register as the accumulator
+  has them at each shift. Heard only if the noise is alone again
+  before the register is empty, a few shifts: the review's frame of
+  512 cycles shows it, a frame of 20 ms does not. Such a voice is on
+  the step path while its register has a bit left. `.rwtext` is what
+  it was, `.stack` 16 bytes more.
+- **`model=` did not reach the converter's machine**: voice 3's
+  reads and the bus's decay were the file's model's. `Cpu::loaded`
+  takes the models the clip is played on.
+
+A test each: the tune that reads voice 3 goes round at its 512
+calls, the 6581 file with `model=8580` is the 8580 file's clip, the
+noise by runs is the noise by samples.
+
+`cargo sid-check` over the sample at 30 s is line for line what it
+was, 389 of the 400 the same.
+
+Owed: nothing heard on a clock.
 
 ## Checks still owed
 
