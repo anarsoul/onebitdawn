@@ -4252,12 +4252,14 @@ no guard is built.
 
 Owed: nothing here; the two lines in `PLAN.md`'s backlog.
 
-## A station with no working network heals by one rule — 2026-12-01; verified on test-clock
+## A station with no working network heals by one rule, and the sizes checked in the CI — 2026-12-01; verified on test-clock, the workflows not run
 
 An architecture review had five proposals. Two were taken, both cut
-down (the other is the section after); a harness for the upload, stop and reset orderings, `core`'s
+down; a harness for the upload, stop and reset orderings, `core`'s
 statics moved to the firmware and `form.rs` split name no fault and
 were not planned.
+
+### The network
 
 Two findings of the backlog's second pass (the connect budget
 cleared by an association, the probe waiting for an address for
@@ -4300,4 +4302,14 @@ Learned on the bench: an nvs erase takes the board's `tx_power`
 with it, and test-clock cannot join at the default; its seed is
 `WIFI_TX_POWER_QDBM=44`.
 
-Owed: nothing.
+### The sizes
+
+`scripts/sizes.sh` prints the release ELF's sections and the OTA
+image's length and fails on `.stack` under 64 KB (it is 89 424
+bytes, the deepest use measured 9224; `.rwtext`, 9072 bytes, comes
+off the stack and is printed only) or the image over `ota_0` (950 880
+of 1 441 792). The CI's firmware job runs it, with the figures in
+the job's summary, and so does the release. On the host it passes,
+and fails on a floor raised over the stack and on an image of 2 MB.
+
+Owed: a run of both workflows.

@@ -139,6 +139,10 @@ jobs:
           espflash save-image --chip esp32c3 --partition-table partitions.csv \
             target/riscv32imc-unknown-none-elf/release/onebitdawn onebitdawn-ota.bin
           ls -l onebitdawn-ota.bin
+      # The main stack against its floor and the image against its
+      # slot; the figures go in the job's summary.
+      - name: Check the sizes
+        run: scripts/sizes.sh target/riscv32imc-unknown-none-elf/release/onebitdawn onebitdawn-ota.bin
       - uses: actions/upload-artifact@v6
         with:
           name: onebitdawn-ota-${{ github.sha }}

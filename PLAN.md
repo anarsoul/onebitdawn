@@ -1396,6 +1396,9 @@ condensed and the built sections moved there):
 - **The high-pass section's precision** — the chip's time for a tune
   with the two multiplies a pass; the next release's packs made by
   its maker.
+- **A station with no working network heals by one rule, and the
+  sizes checked in the CI** — a run of the CI and of the release
+  workflow with `scripts/sizes.sh` in them.
 
 ## Review backlog
 

@@ -131,6 +131,7 @@ API_TOKEN='…' scripts/ota.sh <ip>        # update over the LAN; with no argume
 API_TOKEN='…' scripts/reload.sh <ip>     # software reset with the carry record
 scripts/pin.sh <ip> <serial-log>         # POST /pin, the digits from the monitor's log
 scripts/verify-csrf.sh <ip>              # a foreign Origin or Host is refused
+scripts/sizes.sh                         # the main stack against its floor, the image against its slot; the CI runs it
 API_TOKEN='…' scripts/clips.sh <ip> [pack]   # write a clip pack; with no arguments make packs/clips-default.bin
 ```
 
@@ -412,8 +413,9 @@ Each with its figures in `agents/sizes.md`.
   (`partitions.csv`).
 - What the statics leave of DRAM is the main stack. After adding a
   static, or a large local to a task (`Settings` sits in several
-  futures), check `.stack` in `llvm-readelf -S`, against a build of
-  `HEAD` when in doubt. One `Response` per listener loop.
+  futures), check `.stack` (`scripts/sizes.sh`), against a build of
+  `HEAD` when in doubt; the script's floor fails the CI, and is
+  lowered only in the change that means to. One `Response` per listener loop.
 - The settings map's scratch in `storage.rs` must hold the item, and
   no item may pass `storage::ITEM_MAX` (see "Compatibility").
 - `settings::RECEIVERS` is the number of `Watch` receivers; add one

@@ -72,6 +72,8 @@ jobs:
           # The application image, for /update and scripts/ota.sh.
           espflash save-image --chip esp32c3 --partition-table partitions.csv \
             "$ELF" "images/onebitdawn-ota-${GITHUB_REF_NAME}.bin"
+          # The main stack against its floor, the image against its slot.
+          scripts/sizes.sh "$ELF" "images/onebitdawn-ota-${GITHUB_REF_NAME}.bin"
           # Everything from offset 0 for `espflash write-bin 0x0`: the
           # bootloader, the partition table, erased otadata (so ota_0
           # boots) and the app. It is contiguous, so it also covers nvs

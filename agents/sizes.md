@@ -86,7 +86,10 @@ Clip sizes:
 
 What the statics leave of DRAM is the main stack. Check `.stack` in
 `llvm-readelf -S` after adding a static, and compare with a build of
-`HEAD` in a worktree when in doubt.
+`HEAD` in a worktree when in doubt. `scripts/sizes.sh` prints it with
+`.rwtext` and the image's length, and fails under its floor
+(`STACK_MIN`, 64 KB, seven times the deepest use measured) or over
+the `ota_0` slot; the CI and the release run it.
 
 | date | main stack | change |
 | --- | --- | --- |
