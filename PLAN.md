@@ -1348,6 +1348,15 @@ its own, and a test holds every bit of each part to the state. The
 
 Owed: nothing heard on a clock.
 
+## Portable image size checks — built and checked on macOS 2026-12-01
+
+GNU-only `stat -c` is replaced with one `wc -c` read after the image
+is found; reporting and the slot limit reuse it. On macOS with the
+release ELF, an empty image and one exactly at the slot limit pass,
+one byte over fails, and a missing image remains optional. The job
+summary reports the same sizes. Shell syntax and whitespace checks
+pass. Owed: the CI and release runs already listed below.
+
 ## Checks still owed
 
 A line is struck or deleted when its check is made or no longer

@@ -47,13 +47,18 @@ slot=$(awk -F, '$1 ~ /^ota_0 *$/ { gsub(/ /, "", $5); print $5 }' partitions.csv
 [ -n "$slot" ] || { echo "sizes: no ota_0 in partitions.csv" >&2; exit 2; }
 slot=$((slot))
 
+image_bytes=
+if [ -f "$image" ]; then
+    image_bytes=$(wc -c < "$image")
+fi
+
 rows=$(
     printf '.stack|%d|at least %d\n' "$stack" "$STACK_MIN"
     printf '.rwtext|%d|comes off the stack\n' "$rwtext"
     printf '.data + .bss|%d|\n' $((data + bss))
     printf '.text + .rodata|%d|\n' $((text + rodata))
-    if [ -f "$image" ]; then
-        printf 'image|%d|at most %d (ota_0), %d free\n' "$(stat -c %s "$image")" "$slot" $((slot - $(stat -c %s "$image")))
+    if [ -n "$image_bytes" ]; then
+        printf 'image|%d|at most %d (ota_0), %d free\n' "$image_bytes" "$slot" $((slot - image_bytes))
     fi
 )
 echo "$rows" | awk -F'|' '{ printf "%-16s %8d bytes  %s\n", $1, $2, $3 }'
@@ -70,8 +75,8 @@ if [ "$stack" -lt "$STACK_MIN" ]; then
     echo "sizes: .stack is $stack bytes, under $STACK_MIN: a static or code in RAM took it (agents/sizes.md)" >&2
     fail=1
 fi
-if [ -f "$image" ]; then
-    if [ "$(stat -c %s "$image")" -gt "$slot" ]; then
+if [ -n "$image_bytes" ]; then
+    if [ "$image_bytes" -gt "$slot" ]; then
         echo "sizes: the image is over the ota_0 slot of $slot bytes" >&2
         fail=1
     fi
