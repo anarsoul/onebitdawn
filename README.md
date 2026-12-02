@@ -81,10 +81,12 @@ display and differs in these ways:
 | --- | --- |
 | HU-058 or HU-058SE kit | the display half comes preassembled; the through-hole side is what you build. Sold on AliExpress as "DIY KIT Electronic Clock LED Microcontroller Soldering Exercise" (links in the [HU-058_ESPHome](https://github.com/misterblack1/HU-058_ESPHome) README). Get this one rather than the pricier HU-058D "ESP8266 IoT Colorful WiFi Clock Kit": the 8051 and the ESP-01S both go unused either way, and the D is untested here |
 | ESP32-C3 module | an ESP32-C3 SuperMini **Plus**, the one with an antenna socket, with a small external antenna, is the one to get; a plain ESP32-C3 SuperMini or a Waveshare ESP32-C3-Zero works too, with weaker Wi-Fi. One adapter design for each footprint |
-| adapter PCB | KiCad projects and gerbers in `adapter/adapter-esp32c3-zero` and `adapter/adapter-esp32c3-supermini`; two layers, 1.6 mm, any board house. `gerbers_clock_zero_v3.zip` and `gerbers_clock_supermini_v1.zip` are the plain boards; `gerbers_clock_zero_v4.zip` and `gerbers_clock_supermini_v2.zip` add the line output's filter and a header for an amplifier ([`speaker-mod/`](speaker-mod/README.md)), and are some 6 mm wider. All four are built and work. On the two with the filter do not fit R6. `gerbers_clock_supermini_v3.zip` and `gerbers_clock_zero_v5.zip` are those two drawn again, 48.8 and 49.8 mm wide, with the amplifier's header turned so that the amplifier's board lies across the clock, clear of the lid's speaker socket, and R6 marked not fitted; they are ordered and not built yet. Or order it from [PCBWay](https://www.pcbway.com/project/shareproject/esp32c3_adapter_for_HU_058_clock_e419ee2a.html), which supports this project |
+| adapter PCB | KiCad projects and gerbers in `adapter/adapter-esp32c3-supermini` and `adapter/adapter-esp32c3-zero`; two layers, 1.6 mm, any board house. The boards to get are `gerbers_clock_supermini_v2.zip` and `gerbers_clock_zero_v4.zip`: they carry the sensors' pull-ups, an RC filter for the line output and a header for an amplifier module ([the amplifier](#the-amplifier)), both optional to fit, and are built and work. `gerbers_clock_supermini_v3.zip` and `gerbers_clock_zero_v5.zip` are the same circuit drawn again, 48.8 and 49.8 mm wide, with the amplifier's header turned so that the amplifier's board lies across the clock, clear of the lid's speaker socket; they are ordered and not built yet. `gerbers_clock_supermini_v1.zip` and `gerbers_clock_zero_v3.zip` are the older boards with neither filter nor header, some 6 mm narrower, built and working as well. Or order it from [PCBWay](https://www.pcbway.com/project/shareproject/esp32c3_adapter_for_HU_058_clock_e419ee2a.html), which supports this project |
 | pin header | the one that comes with the module |
 | 2 × 10 kΩ 0603 resistors, ideally 1 % | R1 and R2 on the adapter; only needed for the temperature and light sensors |
 | 10 µF 25 V electrolytic capacitor | replaces the kit's C3, optional but recommended |
+| 2.2 kΩ and 2 × 10 kΩ 0603 resistors, 4.7 nF and 2 nF 0603 capacitors | R4, R5, R3, C1 and C2 on the adapter; only needed for an amplifier |
+| Adafruit PAM8302 amplifier board (or a copy of it), a 5-pin header, a small 8 Ω speaker | optional: [the amplifier](#the-amplifier), a cleaner sound for the clips than the buzzer's transistor gives |
 | 1N4148 diode, a 5.1 kΩ resistor | the buzzer mod: needed for the clips, optional for the beeps and the note melodies |
 | 5 V USB power supply | 1 A recommended; 500 mA works |
 
@@ -171,23 +173,46 @@ up to twenty minutes after.
 [`speaker-mod/`](speaker-mod/README.md) describes a speaker in the
 buzzer's place. Its base resistors, 330 Ω for R5 and 100 Ω from base
 to emitter, drive Q1 hard enough to switch on every pulse, so with
-that mod the transistor stays cool while a clip plays.
+that mod the transistor stays cool while a clip plays. An amplifier
+module on the adapter, [below](#the-amplifier), leaves Q1 out of the
+clips altogether.
 
 ### The adapter
 
-A two-layer board with the ESP32-C3 module on top, two 0603 pads (R1,
-R2) and a DIP-16 footprint underneath for the module's pin header.
+A two-layer board with the ESP32-C3 module on top and a DIP-16
+footprint for the module's pin header. Beside the module it carries
+the line output for an amplifier: an RC filter and a five-pin header,
+J2. All its parts are 0603:
+
+| reference | part | side | for |
+| --- | --- | --- | --- |
+| R1, R2 | 10 kΩ, ideally 1 % | bottom, under the module | the LDR's and the NTC's pull-ups to 3.3 V |
+| R4, C1 | 2.2 kΩ, 4.7 nF | top | the filter's first stage |
+| R5, C2 | 10 kΩ, 2 nF | top | the filter's second stage |
+| R3 | 10 kΩ | bottom | holds the amplifier shut down while the chip resets |
+| J2 | 1 × 5 pin header, 2.54 mm, its plastic taken off once soldered | top | the amplifier: A+, A−, SD, 5V, GND |
+| R6 | 3.3 kΩ | bottom | **do not fit**: with it the amplifier is too quiet |
+| R7 | 0 Ω | bottom | **do not fit**, unless the clock is an HU-058D, see below |
+
+Fit R1 and R2 only with the sensors, and R3 to R5, C1, C2 and J2 only
+with an amplifier: a board without them is a clock with a buzzer, and
+they can be added later. The boards without the filter
+(`gerbers_clock_supermini_v1.zip`, `gerbers_clock_zero_v3.zip`) have
+R1 and R2 alone.
+
 Build it in this order, since each step covers the pads of the next:
 
-1. R1 and R2 (10 kΩ, 0603, ideally 1 %), if the clock board has the
-   NTC and LDR.
-2. The module. The antenna end hangs over a notch in the adapter's
+1. The parts on the bottom: R1 and R2 if the clock board has the NTC
+   and LDR, R3 for an amplifier.
+2. The filter on the top, for an amplifier: R4, R5, C1 and C2.
+3. The module. The antenna end hangs over a notch in the adapter's
    edge on purpose; do not let it sit over copper or over the clock
    board. With a SuperMini Plus, plug the external antenna into its
    socket and check that the module's antenna-select pad, where it has
    one, points at the socket.
-3. The pin header, into the DIP-16 footprint, pins down.
-4. Plug the adapter into the kit's socket, or solder its header into
+4. The pin header, into the DIP-16 footprint, pins down.
+5. The amplifier, if there is one: [below](#the-amplifier).
+6. Plug the adapter into the kit's socket, or solder its header into
    the U4 footprint. Pin 1 is the end marked on the clock board's
    silkscreen. Fit C3 on the clock board after this.
 
@@ -220,12 +245,58 @@ What the adapter connects:
 | GPIO5 | 11 | R_B | buzzer, open-drain |
 | GPIO0 | 3 | R_T | NTC divider, adapter R2 10 kΩ to 3V3 |
 | GPIO1 | 4 | R_P | LDR divider, adapter R1 10 kΩ to 3V3 |
+| GPIO20 | | | line output, through the filter to J2's A+ |
+| GPIO10 | | | amplifier shutdown, J2's SD, adapter R3 10 kΩ to ground |
 | 5V | 6 | +5V | supply |
-| GND | 8 | GND | ground |
+| 5V | 6 | +5V | supply, and J2's 5V |
+| GND | 8 | GND | ground, and J2's A− and GND |
 
 The HU-058D has driver 1's clock on socket pin 14 and not 16, so on a
-D board a short wire from pin 14 to pin 16 should be needed. That
-follows from the schematics; the HU-058D is untested.
+D board the two should need joining: R7, a 0 Ω link or a blob of
+solder across its pads, on the adapters that have it, or a short wire
+from pin 14 to pin 16 on the older ones. That follows from the
+schematics; the HU-058D is untested.
+
+### The amplifier
+
+Optional. A small class D amplifier board on the adapter's header
+drives a speaker with the [clips](#clips), in place of the buzzer's
+transistor: the sound is noticeably cleaner, and it has a volume
+trimmer. The adapter is made for Adafruit's PAM8302 board ("Mono 2.5W
+Class D Audio Amplifier") and its copies, the CJMCU-832 among them: J2's pins are in that board's order, A+, A−, SD, 5V
+(the board's Vin) and GND.
+
+1. Fit the filter and R3 on the adapter, and leave R6 off.
+2. **Take the pull-up off the amplifier board's SD pin**: R3 on
+   Adafruit's board, 10 kΩ from SD to Vin; on a copy, find it with a
+   meter. This is not optional: left on, it makes a voltage divider
+   with the adapter's R3, the pull-down on the same pin, so SD
+   sits at 2.5 V whenever the ESP32-C3 is not driving it, which is
+   "on" to the amplifier, and the shutdown does not work; it also
+   puts 5 V through 10 kΩ on a 3.3 V pin of the ESP32-C3.
+3. J2 is fitted **without its plastic part**, or the amplifier
+   stands too high and the lid does not close. Solder the header to
+   the adapter with the plastic on, then take the plastic off the
+   pins; pliers or a screwdriver help, and do **not** damage the
+   board. The amplifier board then goes on top, down on the bare
+   pins, pin for pin, and is soldered there. `supermini_v3` and
+   `zero_v5` have J2 turned so that the board lies across the clock,
+   clear of the lid's speaker socket; they are not built yet.
+4. The speaker goes on the amplifier board's output: 8 Ω, and
+   neither wire to ground. With a 27 mm one in the raised lid's
+   socket (`-D speaker=true`, [below](#the-lid)) the case closes.
+5. On the clock's settings page set the sound output to the
+   amplifier, or to notes on the buzzer and clips on the amplifier
+   if the buzzer stays.
+6. Use the clip pack made for an amplifier,
+   `onebitdawn-clips-amplifier-<tag>.bin`: the default one is shaped
+   for the buzzer and sounds thin on a speaker
+   ([`MANUAL.md`](MANUAL.md), "Clip packs").
+
+The trimmer is the loudness; near its top the loudest clips may
+distort. The amplifier is shut down between sounds, by GPIO10, so it
+is silent at rest. How the filter was reckoned and what was measured
+is in [`speaker-mod/`](speaker-mod/README.md).
 
 ### The lid
 

@@ -4,9 +4,9 @@ Two ways to put a small speaker where the buzzer LS1 is:
 
 1. **Q1 stays the output stage**, with new resistors and two diodes.
    Built on the bench stage and measured (2026-11-16).
-2. **An amplifier module** (PAM8302 or similar) in Q1's place. Not
-   built; the modules are on their way, and the measurements go here
-   when they arrive.
+2. **An amplifier module** (Adafruit's PAM8302 board or a copy) on
+   the adapter's header, in Q1's place. Built and heard (2026-11-30);
+   not measured yet.
 
 How it got here, the variants that were dropped and every simulated
 table are in [`LOG.md`](LOG.md).
@@ -131,64 +131,79 @@ amplifier. The history is in `PLAN.md` ("A line output on the adapter
 for an amplifier"), the filters' figures and the drawings in
 `bench/pdm-amp.md`.
 
-For a PAM8302 board (Adafruit's, or the CJMCU-832 taken as its copy),
-as designed on paper; what the built adapters changed is below:
+The adapters carry the filter and a header for the amplifier, J2, in
+the order of the pins of Adafruit's PAM8302 board (the CJMCU-832 is
+taken as its copy); how to build it is in the main README, "The
+amplifier". The references here are the adapter's:
 
 ```
-GPIO10 ─────────────────────────────┬──────── SD
-                                 R4 47k
+GPIO10 ─────────────────────────────┬──────── J2 SD
+                                 R3 10k
                                     │
                                    GND
 
-GPIO20 ──R1 2k2──┬──R2 10k──┬──────┬── A+
-                 │          │      │
-              C1 4n7     C2 4n7  R3 3k3
-                 │          │      │
-GND ─────────────┴──────────┴──────┴── A−
+GPIO20 ──R4 2k2──┬──R5 10k──┬──────┬── J2 A+
+                 │          │      ┆
+              C1 4n7     C2 2n   R6 3k3, not fitted
+                 │          │      ┆
+GND ─────────────┴──────────┴──────┴── J2 A−
 
-5 V ── Vin        GND ── GND        speaker on the board's terminals
+5 V ── J2 5V      GND ── J2 GND     speaker on the board's output
 ```
 
-- **The filter** is two RC stages and a divider; A− goes to the
-  filter's ground, not to the amplifier's. The board has its own
-  coupling capacitors and a trimmer, which is the loudness.
+- **The filter** is two RC stages; the board's trimmer, across A+ and
+  A−, is the divider and the loudness, and the board has its own
+  coupling capacitors. R4 is at the filter and not at the pin.
+- **R6 is not fitted.** As designed it made a fixed divider that kept
+  a clip at full scale under the amplifier's clipping level; built,
+  the amplifier was not loud enough at its loudest with it. Without
+  it a clip at full scale may clip near the trimmer's top: about
+  0.35 of the pin's swing at the input and −3 dB near 19 kHz,
+  computed in `bench/pdm-amp.md`, not measured.
 - **The shutdown pin.** At rest an amplifier makes the Wi-Fi's traffic
   heard as very quiet clicks, so the firmware holds GPIO10 high only
-  while a sound plays on the amplifier and low otherwise. R4, on the
-  adapter, keeps the amplifier shut down while the pin floats through
-  a reset.
+  while a sound plays on the amplifier and low otherwise. R3 keeps
+  the amplifier shut down while the pin floats through a reset.
 - **Take the board's pull-up off SD** (R3 on Adafruit's board, 10 kΩ
-  from SD to Vin; on a copy, find it with a meter). With the
-  amplifier on 5 V it would put 5 V through 10 kΩ on a 3.3 V pin, and
-  draw 0.5 mA all the time the amplifier is shut down.
-- A board with SD left unwired and its pull-up in place works too,
-  always on, clicks and all.
+  from SD to Vin; on a copy, find it with a meter). It must come off:
+  with the adapter's R3, the pull-down on the same pin, it makes a
+  voltage divider, and SD sits at 2.5 V whenever the pin is not
+  driven (through a reset, and always with the output set to the
+  buzzer), over the 1.2 V at which the amplifier is on: the shutdown
+  does not work. With the amplifier on 5 V it would also put 5 V
+  through 10 kΩ on a 3.3 V pin, and draw 0.5 mA all the time the
+  amplifier is shut down.
+- A board with SD left unwired (no wire to J2's SD) and its pull-up
+  in place works too, always on, clicks and all.
 - GPIO10 is the ESP32-C3 Zero's own LED, which is given up for this.
 - The amplifier stays on 5 V: on 3.3 V it would share the module's
   small regulator with the Wi-Fi.
+- A clock without such an adapter can have the same circuit on
+  wires; for a PAM8403 module the filter is another one,
+  `bench/pdm-amp.md`.
 
-**Built and heard so far** (2026-11-18, a breadboard): the filter
-with C2 at 2 nF into a PAM8403 module with a 50 kΩ pot, whose shutdown
+**On a breadboard first** (2026-11-18): the filter with R6 and with
+C2 at 2 nF into a PAM8403 module with a 50 kΩ pot, whose shutdown
 pin is tied on the module, and the same 8 Ω 0.25 W speaker. Against
 the S8550's stage, the output switched at run time and the loudness
 matched: "noticeably cleaner". A slight background noise and the
 Wi-Fi's clicks at rest, which is what the shutdown pin is for.
 Nothing measured.
 
-**On the adapters with the filter** (2026-11-30, SuperMini v2 and
-Zero v4 in `adapter/`): it works, with two changes to the above.
+**On the adapters** (2026-11-30, SuperMini v2 and Zero v4 in
+`adapter/`, a PAM8302 board with its trimmer): it works.
 
-- Do not fit the 3.3 kΩ to ground (R3 in the drawing, R6 on the
-  adapter): with it the amplifier is not loud enough at its loudest.
-  The trimmer is then the only divider, and near its top a clip at
-  full scale may clip.
-- The amplifier board goes under the adapter, not on top of it: on
-  top it meets the lid's speaker holder and the lid does not close.
-  With a 27 mm speaker the case closes.
-
-The shutdown pin does its work there, with the board's pull-up off:
-no clicks from the Wi-Fi at rest, and no click of the amplifier's own
-when it turns on or off.
+- R6 came off, as above.
+- The amplifier board on J2 as a header comes stands too high: it
+  meets the lid's speaker holder and the lid does not close. The
+  header's plastic comes off once it is soldered to the adapter, and
+  the board goes on top, down on the bare pins. With a 27 mm speaker
+  the case closes. SuperMini v3 and Zero v5
+  have J2 turned, so that the board lies across the clock, clear of
+  the holder; they are not built yet.
+- The shutdown pin does its work, with the board's pull-up off: no
+  clicks from the Wi-Fi at rest, and no click of the amplifier's own
+  when it turns on or off.
 
 Still to come, with the PAM8302: the level at its input, the hiss on
 a silent clip and with Wi-Fi busy, and whether the start of a sound

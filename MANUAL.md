@@ -362,7 +362,7 @@ in the browser's light or dark:
   not the buzzer. With either of the two, GPIO10 is the
   amplifier's shutdown pin: high while a sound plays there and low
   otherwise, so the amplifier is silent at rest (the wiring is
-  `bench/pdm-amp.md`); an amplifier with nothing wired to it works as
+  `README.md`'s "The amplifier"); an amplifier with nothing wired to it works as
   well, always on. The access
   point itself always transmits at 11 dBm.
 - `/ha`: the MQTT broker for Home Assistant, see below.
