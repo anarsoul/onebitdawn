@@ -263,7 +263,8 @@ operation at a time; there is exactly one flash handle.
 A reset is a normal event here, not a failure path. Every deliberate
 one goes through `src/heal.rs`, which says the MQTT goodbye, halts the
 scan on a dark frame and, but for a mode switch, writes the time to
-the carry record first:
+the carry record first. The first to start is the one that resets; a
+caller that comes after waits for it:
 
 - `heal::reboot`: `/reload`, MQTT's `reload` command, after an OTA or
   a clip pack upload.

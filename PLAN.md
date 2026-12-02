@@ -113,7 +113,7 @@ checked after.
 
 Owed: all of it.
 
-### One reset at a time — priority 1 of the review's five, not built
+### One reset at a time — priority 1 of the review's five; built 2026-12-01, not on a clock
 
 `heal::reboot`, `reset` and `switch_mode` are called from the three
 listeners, MQTT, the probe, the persist task, the display task and
@@ -123,12 +123,16 @@ first waits out `GOODBYE_WAIT`; and a `reboot`'s `carry_time` races
 a `switch_mode`'s `freeze` in the pause before the reset. Unlikely,
 never seen.
 
-A latch in `heal`, taken under a critical section: the first caller
-goes on, a later one waits for ever, so the first reset's record is
-the one carried. A `reset` held by a ringing alarm takes the latch
-only when it goes on, so a `/reload` in the hold is not refused.
+Built: a latch in `heal` (`claim`), taken under a critical section:
+the first caller goes on, a later one waits for ever, so the first
+reset's record is the one carried. A `reset` held by a ringing alarm
+takes the latch only when it goes on, so a `/reload` in the hold is
+not refused. The watchdog feeder's reset is not `heal`'s and does not
+ask. No change to `.stack`.
 
-Owed: all of it; nothing of it shows on a panel.
+Owed: on a clock, that `/reload`, the hold into the access point and
+a self-heal still reset as they did; the race itself cannot be shown
+by hand.
 
 ### The persist task says "saved"; leaving the access point is `net`'s — priority 2 of the review's five, not built
 

@@ -785,6 +785,9 @@ in. The main stack only; the figures are in `agents/sizes.md`.
   first.
 - `switch_mode`, the reset between station and access point, starts
   the carry record over and freezes it.
+- `claim` is what makes it one reset at a time: the first of the
+  three to get there goes on, a later caller waits for the reset. A
+  self-heal claims after its hold for a ringing alarm, not before.
 
 ## Firmware image
 
