@@ -12,30 +12,15 @@
 //! for one attempt, so whoever uses it can see the clock; it stands in
 //! for the token on `/ota`, `/token`, `/reload` and `/ap`, the system
 //! page's four actions, two of which a clock with no token built in
-//! needs it for. The rules are pure, with the clock and
-//! the random number passed in, so they run on the host.
+//! needs it for. The rules are pure, with the clock, the set token
+//! and the random number passed in, so they run on the host; the PIN
+//! there is and the signal that shows it are the firmware's `auth`.
 
-use core::cell::RefCell;
-
-use critical_section::Mutex as CsMutex;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::signal::Signal;
-use embassy_time::Instant;
-use log::{info, warn};
-
-use crate::settings;
-
-/// Whether a token is set at all. The page's PIN works regardless.
-pub fn token_enabled() -> bool {
-    !settings::get().token.0.is_empty()
-}
-
-/// Compare a presented token with the set one in time that depends only
+/// Compare a presented token with the one `set` in time that depends only
 /// on the lengths, not on where they first differ. An empty token never
 /// matches.
-pub fn token_ok(presented: &[u8]) -> bool {
-    let token = settings::get().token;
-    bytes_eq(token.0.as_str().as_bytes(), presented) && !token.0.is_empty()
+pub fn token_ok(set: &str, presented: &[u8]) -> bool {
+    bytes_eq(set.as_bytes(), presented) && !set.is_empty()
 }
 
 /// Constant-time equality for a short secret: the whole of `secret` is
@@ -75,6 +60,11 @@ pub enum PinError {
 }
 
 impl PinState {
+    /// No PIN issued, no lockout.
+    pub const fn new() -> Self {
+        Self { pending: None, locked_until: None }
+    }
+
     /// Issue a PIN from a random number, or say how many milliseconds
     /// of lockout remain. A new PIN replaces an unused one.
     pub fn issue(&mut self, now_ms: u64, random: u32) -> Result<u16, u64> {
@@ -107,38 +97,6 @@ impl PinState {
     }
 }
 
-static PIN: CsMutex<RefCell<PinState>> = CsMutex::new(RefCell::new(PinState { pending: None, locked_until: None }));
-
-/// A PIN for the display task to show, raised by `issue_pin`, or
-/// `None` once it is spent, right or wrong, so the panel goes back to
-/// the clock instead of showing digits that no longer open anything.
-static SHOW_PIN: Signal<CriticalSectionRawMutex, Option<u16>> = Signal::new();
-
-/// Issue a PIN from `random`: shown on the panel, logged (the serial
-/// port is physical access too, and a headless board has no panel), and
-/// remembered for `PIN_TTL_MS`. `Err` is the lockout left, in seconds
-/// rounded up, after a wrong attempt.
-pub fn issue_pin(random: u32) -> Result<u16, u64> {
-    let now_ms = Instant::now().as_millis();
-    let result = critical_section::with(|cs| PIN.borrow_ref_mut(cs).issue(now_ms, random));
-    match result {
-        Ok(pin) => {
-            info!("auth: PIN {pin:04} shown on the panel, good for {} min", PIN_TTL_MS / 60_000);
-            SHOW_PIN.signal(Some(pin));
-            Ok(pin)
-        }
-        Err(left_ms) => {
-            warn!("auth: PIN asked for during the lockout, {} s left", left_ms.div_ceil(1000));
-            Err(left_ms.div_ceil(1000))
-        }
-    }
-}
-
-/// The next PIN to show on the panel, or `None` to stop showing one.
-pub async fn pin_to_show() -> Option<u16> {
-    SHOW_PIN.wait().await
-}
-
 /// Why a request was refused, with the HTTP status it earns.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Refusal {
@@ -150,42 +108,30 @@ pub const fn refuse(status: &'static str, text: &'static str) -> Refusal {
     Refusal { status, text }
 }
 
-/// Check the `Authorization` header, if any: `Bearer <token>` for a
-/// script, `PIN <digits>` for the system page: the upload, a new token,
-/// `/reload` and `/ap`.
-pub fn token_or_pin(header: Option<&str>) -> Result<(), Refusal> {
-    let now_ms = Instant::now().as_millis();
-    with_pin(header, |digits| {
-        let result = critical_section::with(|cs| PIN.borrow_ref_mut(cs).check(now_ms, digits));
-        // Any attempt but one with nothing pending spends the PIN; the
-        // panel has no reason to keep showing it.
-        if result != Err(PinError::None) {
-            SHOW_PIN.signal(None);
-        }
-        result
-    })
-}
-
 /// Check the header for the token alone; the PIN does not do. For the
-/// Wi-Fi credentials and the broker on `/api`, a script's tools.
-pub fn token(header: Option<&str>) -> Result<(), Refusal> {
+/// Wi-Fi credentials and the broker on `/api`, a script's tools. `set`
+/// is the token of the settings, empty for none.
+pub fn token(header: Option<&str>, set: &str) -> Result<(), Refusal> {
     let Some(token) = header.and_then(|h| h.strip_prefix("Bearer ")) else {
         return Err(refuse("403 Forbidden", "no token: send Authorization: Bearer <API_TOKEN>"));
     };
-    if !token_enabled() {
+    if set.is_empty() {
         return Err(refuse("403 Forbidden", "no token set: build one in or set one on /system"));
     }
-    if token_ok(token.trim().as_bytes()) { Ok(()) } else { Err(refuse("403 Forbidden", "bad token")) }
+    if token_ok(set, token.trim().as_bytes()) { Ok(()) } else { Err(refuse("403 Forbidden", "bad token")) }
 }
 
-/// `token_or_pin` with the PIN check passed in, so the header rules run
-/// on the host.
-pub fn with_pin(header: Option<&str>, check_pin: impl FnOnce(&str) -> Result<(), PinError>) -> Result<(), Refusal> {
+/// Check the `Authorization` header, if any: `Bearer <token>` for a
+/// script, `PIN <digits>` for the system page: the upload, a new token,
+/// `/reload` and `/ap`. The PIN check is passed in (the firmware's is
+/// the PIN there is, spent by the attempt), so the header rules run on
+/// the host.
+pub fn with_pin(header: Option<&str>, set: &str, check_pin: impl FnOnce(&str) -> Result<(), PinError>) -> Result<(), Refusal> {
     let Some(header) = header else {
         return Err(refuse("403 Forbidden", "no credentials: the PIN the clock shows or the token"));
     };
     if header.starts_with("Bearer ") {
-        return token(Some(header));
+        return token(Some(header), set);
     }
     if let Some(digits) = header.strip_prefix("PIN ") {
         return match check_pin(digits.trim()) {
@@ -201,7 +147,6 @@ pub fn with_pin(header: Option<&str>, check_pin: impl FnOnce(&str) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{Secret, Text};
 
     #[test]
     fn constant_time_compare_is_exact() {
@@ -248,35 +193,31 @@ mod tests {
     #[test]
     fn header_rules() {
         let pin_ok = |digits: &str| if digits == "1234" { Ok(()) } else { Err(PinError::Wrong) };
-        assert_eq!(with_pin(None, pin_ok).map_err(|r| r.status), Err("403 Forbidden"));
-        assert_eq!(with_pin(Some("PIN 1234"), pin_ok), Ok(()));
-        assert_eq!(with_pin(Some("PIN  1234 "), pin_ok), Ok(()), "trimmed");
-        assert_eq!(with_pin(Some("PIN 0000"), pin_ok).map_err(|r| r.text), Err("wrong PIN"));
-        assert_eq!(with_pin(Some("PIN 0000"), |_| Err(PinError::Expired)).map_err(|r| r.text), Err("PIN expired: reload the page"));
-        assert_eq!(with_pin(Some("PIN 0000"), |_| Err(PinError::None)).map_err(|r| r.text), Err("no PIN issued: open the page first"));
-        assert_eq!(with_pin(Some("Basic abc"), pin_ok).map_err(|r| r.text), Err("bad credentials"));
-        assert_eq!(with_pin(Some("pin 1234"), pin_ok).map_err(|r| r.text), Err("bad credentials"), "the scheme is case-sensitive");
+        assert_eq!(with_pin(None, "", pin_ok).map_err(|r| r.status), Err("403 Forbidden"));
+        assert_eq!(with_pin(Some("PIN 1234"), "", pin_ok), Ok(()));
+        assert_eq!(with_pin(Some("PIN  1234 "), "", pin_ok), Ok(()), "trimmed");
+        assert_eq!(with_pin(Some("PIN 0000"), "", pin_ok).map_err(|r| r.text), Err("wrong PIN"));
+        assert_eq!(with_pin(Some("PIN 0000"), "", |_| Err(PinError::Expired)).map_err(|r| r.text), Err("PIN expired: reload the page"));
+        assert_eq!(with_pin(Some("PIN 0000"), "", |_| Err(PinError::None)).map_err(|r| r.text), Err("no PIN issued: open the page first"));
+        assert_eq!(with_pin(Some("Basic abc"), "", pin_ok).map_err(|r| r.text), Err("bad credentials"));
+        assert_eq!(with_pin(Some("pin 1234"), "", pin_ok).map_err(|r| r.text), Err("bad credentials"), "the scheme is case-sensitive");
     }
 
     #[test]
     fn token_header_against_the_setting() {
         // No token set: nothing matches, and the text says so.
-        settings::update(|s| s.token = Secret(Text::EMPTY));
-        assert!(!token_enabled());
-        assert!(!token_ok(b""), "an empty token never matches");
-        assert_eq!(token(Some("Bearer ")).map_err(|r| r.text), Err("no token set: build one in or set one on /system"));
-        assert_eq!(token(None).map_err(|r| r.text), Err("no token: send Authorization: Bearer <API_TOKEN>"));
-        assert_eq!(token(Some("PIN 1234")).map_err(|r| r.text), Err("no token: send Authorization: Bearer <API_TOKEN>"));
-        settings::update(|s| s.token = Secret(Text::literal("secret-token-1")));
-        assert!(token_enabled());
-        assert_eq!(token(Some("Bearer secret-token-1")), Ok(()));
-        assert_eq!(token(Some("Bearer secret-token-1 ")), Ok(()), "trailing space trimmed");
-        assert_eq!(token(Some("Bearer secret-token-")).map_err(|r| r.text), Err("bad token"));
-        assert_eq!(token(Some("Bearer secret-token-12")).map_err(|r| r.text), Err("bad token"));
-        assert_eq!(token(Some("Bearer Secret-token-1")).map_err(|r| r.text), Err("bad token"));
-        assert_eq!(token(Some("bearer secret-token-1")).map_err(|r| r.text), Err("no token: send Authorization: Bearer <API_TOKEN>"));
-        assert_eq!(with_pin(Some("Bearer secret-token-1"), |_| Err(PinError::None)), Ok(()), "the token does for a PIN route");
-        assert_eq!(with_pin(Some("Bearer wrong-token-xx"), |_| Err(PinError::None)).map_err(|r| r.text), Err("bad token"));
-        settings::update(|s| s.token = Secret(Text::EMPTY));
+        assert!(!token_ok("", b""), "an empty token never matches");
+        assert_eq!(token(Some("Bearer "), "").map_err(|r| r.text), Err("no token set: build one in or set one on /system"));
+        assert_eq!(token(None, "").map_err(|r| r.text), Err("no token: send Authorization: Bearer <API_TOKEN>"));
+        assert_eq!(token(Some("PIN 1234"), "").map_err(|r| r.text), Err("no token: send Authorization: Bearer <API_TOKEN>"));
+        let set = "secret-token-1";
+        assert_eq!(token(Some("Bearer secret-token-1"), set), Ok(()));
+        assert_eq!(token(Some("Bearer secret-token-1 "), set), Ok(()), "trailing space trimmed");
+        assert_eq!(token(Some("Bearer secret-token-"), set).map_err(|r| r.text), Err("bad token"));
+        assert_eq!(token(Some("Bearer secret-token-12"), set).map_err(|r| r.text), Err("bad token"));
+        assert_eq!(token(Some("Bearer Secret-token-1"), set).map_err(|r| r.text), Err("bad token"));
+        assert_eq!(token(Some("bearer secret-token-1"), set).map_err(|r| r.text), Err("no token: send Authorization: Bearer <API_TOKEN>"));
+        assert_eq!(with_pin(Some("Bearer secret-token-1"), set, |_| Err(PinError::None)), Ok(()), "the token does for a PIN route");
+        assert_eq!(with_pin(Some("Bearer wrong-token-xx"), set, |_| Err(PinError::None)).map_err(|r| r.text), Err("bad token"));
     }
 }

@@ -36,12 +36,15 @@ shape everything else:
 | --- | --- |
 | `core/` (`onebitdawn-core`) | hardware-independent logic: the driver's wire format, panel map and font, UI state machine, settings and their flash record, form parser and HTML pages, HTTP head parser and routes, auth rules, timezone rules, MQTT topics and discovery payload, the mDNS responder's messages, the station's self-heal rule, the watchdog's deadlines, the carry record's codec, the sound players (PCM, ADPCM, beeper, XM, SID, AY/PT3), sensor tables. Builds for the host; a module with logic ends with its tests |
 | `tools/pack/` (`onebitdawn-pack`) | the pack maker, for the host and the browser and never the chip: the converters from modules, tunes and sound files to clips, and the pack writer, over `core`'s formats, parser and players. A command (`main.rs`) and, as WebAssembly, the page in `docs/pack/` (`web.rs`, `wasm.rs`) |
-| root (`onebitdawn`) | the tasks and drivers around it: `src/*.rs` and `src/bin/main.rs`. `src/lib.rs` re-exports the `core` modules that have no hardware half, and a split module's hardware half re-exports the pure types its callers need, so firmware code says `crate::…`; the players are reached through `core`'s `clip` |
+| root (`onebitdawn`) | the tasks and drivers around it: `src/*.rs` and `src/bin/main.rs`. `src/lib.rs` re-exports the `core` modules that have no half here, and a split module's hardware half re-exports the pure types its callers need, so firmware code says `crate::…`; the players are reached through `core`'s `clip` |
 
-A module with both halves has the same name in each crate (`clock`,
+A module with both halves has the same name in each crate (`auth`,
+`settings`, `clock`,
 `carry`, `http`, `ota`, `pack`, `buttons`, `clip`, `mqtt`, `mdns`,
 `net`, `sensors`, `watchdog`): types
-and rules in `core/src/`, the peripheral and the task in `src/`.
+and rules in `core/src/`, the peripheral, the task and whatever is
+a static in `src/`: `core` keeps no state of the clock's but the
+clip pack installed (`melody`).
 Build-time configuration (credentials, timezone, token, clips) is read
 by `core/src/config.rs` and `core/build.rs`.
 
@@ -99,7 +102,7 @@ executor** runs the rest cooperatively.
 
 Tasks talk through a small set of statics, each private to one
 module and wrapped in its functions; mostly the module of the
-receiving side, but the PIN to show is `core::auth`'s, which issues
+receiving side, but the PIN to show is `auth`'s, which issues
 it, and the ringing edges are the display's, which makes them:
 
 - `settings::WATCH` (a `Watch` with `RECEIVERS` subscribers: display,
@@ -215,7 +218,7 @@ executor.
   `Origin` on a `POST` must be one of those, so another site's page cannot
   drive the clock through a browser on the LAN (cross-site posts, DNS
   rebinding). Responses forbid framing.
-- **Auth** (`core::auth`): script access by a `Bearer` API token;
+- **Auth** (`src/auth.rs` over `core::auth`): script access by a `Bearer` API token;
   browser access to the guarded actions by a four-digit PIN shown on
   the panel, one PIN per action, issued by a `POST` (the system page's
   script asks when an action's button is pressed), never by a `GET`. Ordinary settings need neither on the

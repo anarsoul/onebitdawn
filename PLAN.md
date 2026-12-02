@@ -189,18 +189,26 @@ on each, a clip cut short and another started at once, the alarm's
 repeats, the output changed under a melody, and the amplifier off
 after each.
 
-### No statics in `core` — priority 5 of the review's five, not built
+### No statics in `core` — priority 5 of the review's five; built 2026-12-01, not on a clock
 
 `core` is the pure half, but `settings::WATCH` and `auth`'s `PIN` and
 `SHOW_PIN` are embassy statics in it, and `auth` reads
 `Instant::now()` itself; the other modules with state are split,
-the state in `src/`. For consistency more than for a gain: `auth`
-and `settings` split the same way, the types, `PinState` and the
-rules in `core` with the time as an argument, the statics and their
-functions in `src/` under the same names, so no caller changes. The
-last of the five, and only if the split costs no stack.
+the state in `src/`. For consistency more than for a gain.
 
-Owed: all of it.
+Built: `auth` and `settings` are split the same way, the types,
+`PinState` and the rules in `core` with the time and the set token
+as arguments, the statics and their functions in `src/` under the
+same names (`src/settings.rs` re-exports `core`'s), so no caller
+changed. `core` no longer depends on `embassy-sync`. 16 bytes of the
+main stack back (89 128 → 89 112), 392 bytes of flash less. Left:
+`melody`'s installed pack, a static of `core`'s behind the melody
+table; moving it means passing the table to everything that reads
+it, and was not tried.
+
+Owed: on a clock, a setting changed from each of a page, a button
+and MQTT and seen by the others, and a PIN shown, used and
+refused.
 
 ## Three findings of a review of the pack maker (2026-11-27) — built on `next`, tried in headless Chromium
 

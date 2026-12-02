@@ -4,9 +4,9 @@ What each file holds, and what the host tests cover. `AGENTS.md` has
 the one-line version; update both when a module changes its role.
 
 The pure modules live in `core/src/`. `src/lib.rs` re-exports those
-with no hardware half (`aip33628`, `auth`, `config`, `form`, `melody`,
-`panel`, `settings`, `tz`, `ui`), so firmware code says
-`crate::settings`; inside `core` the same `crate::` paths point at its
+with no half in `src/` (`aip33628`, `config`, `form`, `melody`,
+`panel`, `tz`, `ui`), so firmware code says
+`crate::form`; inside `core` the same `crate::` paths point at its
 own modules. A split module's hardware half imports from
 `onebitdawn_core` and re-exports the types its callers use, and the
 players (`adpcm`, `xm`, `sid`, `ay`, `pt3`, `refs`, `shape`) are
@@ -15,11 +15,15 @@ module ends with its `#[cfg(test)] mod tests`.
 `core/src/lib.rs` is `#![cfg_attr(not(test), no_std)]` and the module
 list, nothing else.
 
-Eleven modules are split, the pure half in `core/src/` under the same
-name and the hardware half in `src/`:
+Fourteen modules are split, the pure half in `core/src/` under the same
+name and the hardware half in `src/`; for `auth` and `settings` that
+half is no hardware but the state, `core` having no statics but
+`melody`'s installed pack:
 
 | module | pure half | hardware half |
 | --- | --- | --- |
+| `auth` | the header's rules, `PinState`, the token's comparison | the PIN there is, its signal to the panel, the settings' token |
+| `settings` | `Settings`, its tables, rules and record | the one shared value: the `Watch`, `get`, `update`, `receiver`; re-exports the pure half |
 | `buttons` | event types | GPIO task |
 | `clock` | calendar arithmetic | the offset and the carry |
 | `carry` | record codec | RTC static and reset gate |
@@ -97,8 +101,12 @@ for the current mode; it edits the settings it is handed.
 **`core/src/settings.rs`**: `Settings`, the palette and brightness
 tables, `Hostname`, `Text`/`Secret` strings, `Credentials`, the token
 and the MQTT `Broker` with their rules, the build-time `seed`, the
-shared `Watch` with its change signal, the versioned append-only flash
-record.
+versioned append-only flash record.
+
+**`src/settings.rs`**: the one shared value, a `Watch` with
+`RECEIVERS` receivers, behind `init`, `get`, `update` (which notifies
+only on a change) and `receiver`; everything of `core`'s `settings`
+re-exported beside them.
 
 **`src/storage.rs`**: the one flash handle (`with_flash`), the nvs
 partition lookup, the `sequential-storage` map over it, and the
@@ -116,10 +124,14 @@ defaults.
 
 ## Web
 
-**`core/src/auth.rs`**: the API token (a setting; constant-time
-compare) and the panel PIN with its TTL and lockout: `token`,
-`token_or_pin`, `issue_pin`, `pin_to_show`, `Refusal` with its HTTP
-status. Pure rules, with the clock and the random number passed in.
+**`core/src/auth.rs`**: the API token (constant-time compare,
+`token_ok`) and the panel PIN with its TTL and lockout (`PinState`):
+`token`, `with_pin`, `Refusal` with its HTTP status. Pure rules, with
+the clock, the set token and the random number passed in.
+
+**`src/auth.rs`**: the PIN there is and the signal that shows it on
+the panel: `issue_pin`, `pin_to_show`, `token_or_pin` and `token`
+over the settings' token, `token_enabled`.
 
 **`core/src/form.rs`**: pure logic.
 

@@ -1499,7 +1499,6 @@ name = "onebitdawn-core"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync 0.7.2",
  "embassy-time",
  "heapless 0.9.3",
  "log",

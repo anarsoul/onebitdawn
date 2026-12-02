@@ -1,17 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 Vasily Khoruzhick
 
-//! The user's settings: one shared value with a change signal, and the
-//! record they are stored as in flash.
-//!
-//! Anything may change the settings through [`update`]; the display and
-//! the persist task each hold a [`Receiver`] and wake when something did.
-//! Pure logic apart from the `embassy-sync` watch, so host-testable.
-
-use core::cell::RefCell;
-
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::watch::{Receiver, Watch};
+//! The user's settings: the value, its tables and rules, and the
+//! record they are stored as in flash. Pure; the one shared value and
+//! its change signal are the firmware's `settings`, which re-exports
+//! all of this.
 
 use crate::config::{
     API_TOKEN, DEFAULT_ALARM, DEFAULT_BRIGHTNESS, DEFAULT_COLOR, DEFAULT_HOSTNAME, DEFAULT_TEMP_OFFSET_DC, DEFAULT_TWELVE_HOUR,
@@ -1042,48 +1035,6 @@ impl Settings {
     }
 }
 
-/// Receivers: the display task, the persist task, the hostname task and
-/// the MQTT task.
-const RECEIVERS: usize = 4;
-
-static WATCH: Watch<CriticalSectionRawMutex, Settings, RECEIVERS> = Watch::new();
-
-pub type SettingsReceiver = Receiver<'static, CriticalSectionRawMutex, Settings, RECEIVERS>;
-
-/// Publish the boot-time value. Call once before anything reads.
-pub fn init(settings: Settings) {
-    WATCH.sender().send(settings);
-}
-
-/// The current settings.
-pub fn get() -> Settings {
-    WATCH.try_get().unwrap_or(Settings::DEFAULT)
-}
-
-/// Apply `f` to the settings and notify receivers if anything changed.
-/// Returns whether it did.
-pub fn update(f: impl FnOnce(&mut Settings)) {
-    // The watch wants a `Fn`; the closure runs exactly once under its lock.
-    let f = RefCell::new(Some(f));
-    WATCH.sender().send_if_modified(|slot| {
-        let before = slot.unwrap_or(Settings::DEFAULT);
-        let mut after = before;
-        if let Some(f) = f.borrow_mut().take() {
-            f(&mut after);
-        }
-        let modified = after != before || slot.is_none();
-        if modified {
-            *slot = Some(after);
-        }
-        modified
-    });
-}
-
-/// A receiver that wakes on every change. Panics past `RECEIVERS`.
-pub fn receiver() -> SettingsReceiver {
-    WATCH.receiver().expect("too many settings receivers")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1632,13 +1583,5 @@ mod tests {
         assert!(Settings { alarm_days: DAYS_WEEKEND, ..ok }.alarm_on(5));
         assert!(!Settings { alarm_days: DAYS_WEEKEND, ..ok }.alarm_on(4));
         assert_eq!(RECORD_LEN, ok.to_record().len());
-    }
-
-    #[test]
-    fn update_publishes_and_get_reads() {
-        update(|s| s.color = 3);
-        assert_eq!(get().color, 3);
-        update(|s| s.color = 0);
-        assert_eq!(get().color, 0);
     }
 }

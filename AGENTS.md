@@ -219,11 +219,14 @@ must keep.
 ## Layout
 
 The pure modules live in `core/src/`. Those with no hardware half
-(`aip33628`, `auth`, `config`, `form`, `melody`, `panel`, `settings`,
-`tz`, `ui`) the firmware re-exports from `src/lib.rs`, so firmware
-code says `crate::settings`. Twelve
+(`aip33628`, `config`, `form`, `melody`, `panel`, `tz`, `ui`) the
+firmware re-exports from `src/lib.rs`, so firmware
+code says `crate::form`. Fourteen
 modules are split, the pure half in `core/src/` and the hardware half
-in `src/` under the same name: `buttons`, `clock`, `carry`, `http`,
+in `src/` under the same name: `auth`, `settings` (their halves in
+`src/` are the state: the PIN there is, the one shared settings
+value; `src/settings.rs` re-exports all of `core`'s, so
+`crate::settings` is both), `buttons`, `clock`, `carry`, `http`,
 `ota`, `pack`, `clip`, `mqtt`, `mdns`, `net`, `sensors`, `watchdog`; the hardware
 half imports what it needs from `onebitdawn_core` and re-exports the
 types its callers use. The players (`adpcm`, `xm`, `sid`, `ay`,
@@ -238,9 +241,9 @@ test; `refs` is under those of its readers, `clip` and `sid`). The full account 
 | `core/src/aip33628.rs` | the drivers' frame format and waveform encoder |
 | `core/src/panel.rs` | COM/SEG map, font, colours as duty levels, `Panel::render` |
 | `core/src/ui.rs` | the mode state machine, alarm due and grace, the faces |
-| `core/src/settings.rs` | `Settings`, its tables and rules, the `Watch`, the flash record |
+| `core/src/settings.rs`, `src/settings.rs` | `Settings`, its tables and rules, the flash record; the one shared value, its `Watch` |
 | `core/src/form.rs` | key=value parsing, `apply`, the JSON, the five pages and their scripts |
-| `core/src/auth.rs` | the API token and the panel PIN |
+| `core/src/auth.rs`, `src/auth.rs` | the rules of the API token and the panel PIN; the PIN there is and its signal to the panel |
 | `core/src/http.rs` | the head parser, the routes (`route`, `Route`), `admit`, `RESPONSE_BUF`, `PAGE_MAX` |
 | `core/src/mqtt.rs` | topics, routes, `SET_KEYS`, the discovery payload |
 | `core/src/mdns.rs` | the mDNS responder's messages: `respond`, `announce` |

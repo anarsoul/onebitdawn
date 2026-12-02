@@ -4,9 +4,11 @@
 #![no_std]
 
 // The hardware-independent modules live in `onebitdawn-core`, tested on
-// the host; re-exported so the firmware says `crate::settings` as before.
-pub use onebitdawn_core::{aip33628, auth, config, form, melody, panel, settings, tz, ui};
+// the host; those with no half here are re-exported so the firmware
+// says `crate::form` as before.
+pub use onebitdawn_core::{aip33628, config, form, melody, panel, tz, ui};
 
+pub mod auth;
 pub mod buttons;
 pub mod buzzer;
 pub mod carry;
@@ -25,6 +27,7 @@ pub mod pack;
 pub mod ring;
 pub mod scan;
 pub mod sensors;
+pub mod settings;
 #[cfg(feature = "stack-watch")]
 pub mod stack;
 pub mod storage;
