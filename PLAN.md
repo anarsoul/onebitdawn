@@ -82,162 +82,6 @@ is poor, and a reconnect when a much stronger BSSID of the same
 network is seen, is the obvious shape; nothing is designed. A
 feature, so for `next`, not for master before v0.5.
 
-### The architecture review's five (2026-12-01) — in the order to build
-
-By what each is worth for what it costs: 1, one reset at a time
-(small, and the only one of the five that is a bug, if an unlikely
-one); 2, the persist task says "saved" (small, closes a backlog
-item); 3, the HTTP routes as a table (the largest, and the most
-gained: the behaviour rules under test); 4, the sound pins lent
-(removes an `unsafe`, touches the sound path, needs a clock to
-hear); 5, no statics in `core` (consistency alone). Their sections
-follow.
-
-### The HTTP routes as a table in `core` — priority 3 of the review's five; built 2026-12-01, tried on test-clock
-
-`respond` in `src/http.rs` is one match of 250 lines: the mode is
-asked in five arms, `reads_body` is a list beside it, `/scan` is
-taken out in the task because it waits. The behaviour rules (no
-`GET` changes anything, credentials before a body, a PIN an action)
-hold by reading, not by a test.
-
-Built: `core::http::route` makes a `Route` from the method, the
-path and the mode, which says what it reads of a body (`takes`),
-what guards it (`guard`: nothing, the token for some keys, the token
-or the PIN) and whether it only writes a response (`reads_only`);
-`src/http.rs` matches on the `Route` and does the work. Host tests
-hold the table to the rules: every `GET` reads only, the five
-guarded routes are the guarded ones in both modes, an unknown path
-on the access point is the portal's redirect. The guard is the
-code's word too: `http::cleared` asks for what `Route::guard` says,
-once, before `respond` or `upload` acts, and no arm asks `auth`
-itself; the new token's body is parsed before it, so a bad one still
-costs a `400` and not the PIN (seen on test-clock: two bad bodies,
-then the same PIN took a `/reload`, and was spent). The keys of
-`Guard::Keys` are `http::keys`. 64 bytes of the main stack for it
-(89 112 → 89 048). One change of behaviour: a `POST` with no
-`Content-Length` to `/settings` or `/ha` on the access point, which
-was a `411`, is the portal's redirect. 32 bytes of the main stack
-(89 168 → 89 136), 736 bytes of flash less. The `bench-hang`
-routes stay the firmware's.
-
-On test-clock (2026-12-01), by `curl` in both modes: every route
-answers as the table says, the guarded five are `403` with no
-credentials, a bare `POST` is `411` only where a form is read, the
-forms save or come back with their field, `scripts/reload.sh`,
-`scripts/pin.sh` and `scripts/verify-csrf.sh` (by address) pass, a
-firmware upload is written and confirmed, and on the access point
-the setup form, the rescan and the portal's redirects work.
-`scripts/verify-csrf.sh` takes the clock's name as well now: it
-checked the redirect against the name it was given, and the clock
-redirects to its address.
-
-Owed: a clip pack's upload, and the pages in a browser.
-
-### One reset at a time — priority 1 of the review's five; built 2026-12-01, tried on test-clock
-
-`heal::reboot`, `reset` and `switch_mode` are called from the three
-listeners, MQTT, the probe, the persist task, the display task and
-the OTA, and two may run at once: `GOODBYE_DONE` is a `Signal`, with
-one waiter, so the second caller takes the first's wake and the
-first waits out `GOODBYE_WAIT`; and a `reboot`'s `carry_time` races
-a `switch_mode`'s `freeze` in the pause before the reset. Unlikely,
-never seen.
-
-Built: a latch in `heal` (`claim`), taken under a critical section:
-the first caller goes on, a later one waits for ever, so the first
-reset's record is the one carried. A `reset` held by a ringing alarm
-takes the latch only when it goes on, so a `/reload` in the hold is
-not refused. The watchdog feeder's reset is not `heal`'s and does not
-ask. No change to `.stack`.
-
-On test-clock (2026-12-01): `/reload` by the PIN and by the token,
-`/ap`, the setup form's two ways back and the reboot after an upload
-reset as before. Two `/reload` 135 ms apart, the second in the
-first's pause, were both answered and made one boot.
-
-Owed: a self-heal and the hold of the buttons, which nothing in the
-change tells apart from these.
-
-### The persist task says "saved"; leaving the access point is `net`'s — priority 2 of the review's five; built 2026-12-01, tried on test-clock
-
-`persist_task` decides that a saved network means a reset into the
-station and calls `heal::switch_mode`, so `storage` knows the
-network's modes; and with no store there is no task, which is the
-backlog's "without a usable `nvs` partition a provisioning save
-never leaves the access point".
-
-Built: `storage` signals each save with the network it wrote
-(`storage::saved`); the rule of when to leave is `core`'s
-`net::leaves`, under test, asked by `net::leave_task`, a future of
-`mode_task` in both modes. The write is still done before the reset.
-A reset with no store would come back with no network, so that case
-is not a reset: the setup form answers `503` and says the clock
-cannot save, where it said it would restart
-(`storage::present`). 240 bytes of the main stack (89 408 → 89 168).
-
-On test-clock (2026-12-01): the setup form posted from the access
-point with a timezone changed was saved and the clock reset into the
-station 2 s later, with the timezone; posted unchanged it left at
-once; saves of other settings on the station reset nothing.
-
-Owed: a changed network over `/api` on the station, not tried
-because it takes the bench clock off its network. The `503` needs a
-clock with no `nvs` partition and is not owed.
-
-### The sound pins lent, not shared — priority 4 of the review's five; built 2026-12-01, run on test-clock by its log, not heard
-
-The buzzer task and the clip task each hold a `buzzer::Pins`, the
-second made by `unsafe clone_unchecked` in `main.rs`, used by turns
-by agreement; the amplifier's state is the static `AMP_ON`, with
-both as writers.
-
-Built: the buzzer task owns the `Pins` and sends them in the clip
-task's `Request`; the clip task gives them back with `DONE`, one for
-every `START` (the sound's end, a stop, a clip that cannot be
-played), and the amplifier's state is a field of `Pins`. `main.rs`
-has no `unsafe` left and `clone_unchecked` is gone. `Pins` is
-`Send`. A `DONE` that never comes is as before: the buzzer task
-waits, and the watchdog, which expects the clip task from a sound's
-start, resets the clock. `clip::play` must not be dropped before it
-returns, or the pins stay with the clip task; its one caller awaits
-it outright. 8 bytes of the main stack (89 136 → 89 128), 520 bytes
-of flash.
-
-On test-clock (2026-12-01), by the log: previews of note melodies
-and of the pack's clips on `buzzer`, `line` and `split`, each cut
-short by the next or by `/stop`, one played 25 s, and the output
-changed under a clip; every sound ended with its `clip:` line, no
-underrun, and the watchdog never tripped.
-
-Owed, by ear on a clock with both outputs: the same, the alarm's
-repeats, and the amplifier off after each.
-
-### No statics in `core` — priority 5 of the review's five; built 2026-12-01, tried on test-clock
-
-`core` is the pure half, but `settings::WATCH` and `auth`'s `PIN` and
-`SHOW_PIN` are embassy statics in it, and `auth` reads
-`Instant::now()` itself; the other modules with state are split,
-the state in `src/`. For consistency more than for a gain.
-
-Built: `auth` and `settings` are split the same way, the types,
-`PinState` and the rules in `core` with the time and the set token
-as arguments, the statics and their functions in `src/` under the
-same names (`src/settings.rs` re-exports `core`'s), so no caller
-changed. `core` no longer depends on `embassy-sync`. 16 bytes of the
-main stack back (89 128 → 89 112), 392 bytes of flash less. Left:
-`melody`'s installed pack, a static of `core`'s behind the melody
-table; moving it means passing the table to everything that reads
-it, and was not tried.
-
-On test-clock (2026-12-01): settings changed by a page's form and by
-`/api` were read back and saved, MQTT stayed connected, and a PIN
-was issued, refused when wrong (which spent it) and taken when
-right.
-
-Owed: a change by a button and by MQTT's `set/`, and the PIN seen on
-a panel.
-
 ## Three findings of a review of the pack maker (2026-11-27) — built on `next`, tried in headless Chromium
 
 A review of the commits of 2026-11-26 and 27 (`bug-report.md`, not
@@ -1564,6 +1408,9 @@ condensed and the built sections moved there):
 - **A station with no working network heals by one rule, and the
   sizes checked in the CI** — a run of the CI and of the release
   workflow with `scripts/sizes.sh` in them.
+- **Five changes from a review of the architecture** — a changed
+  network over `/api` on the station, which must reset the clock
+  into it once it is saved; a self-heal.
 
 ## Review backlog
 
@@ -1658,7 +1505,8 @@ Gaps:
 
 - ~~**Without a usable `nvs` partition a provisioning save never
   leaves the access point.**~~ Built 2026-12-01: the form says the
-  clock cannot save ("The persist task says saved", above). The reset into station mode is in
+  clock cannot save ("Five changes from a review of the
+  architecture" in `HISTORY.md`). The reset into station mode is in
   `persist_task`, spawned only when `Store::open` succeeded; with no
   store the setup page still says the clock will reset. A bad
   partition table only. Fix: answer differently, or reset from the

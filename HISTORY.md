@@ -4313,3 +4313,65 @@ the job's summary, and so does the release. On the host it passes,
 and fails on a floor raised over the stack and on an image of 2 MB.
 
 Owed: a run of both workflows.
+
+## Five changes from a review of the architecture — 2026-12-01; verified on test-clock and white-clock
+
+A review of `ARCHITECTURE.md` against the code found the document
+nearly right (mDNS missing from three lists, the sound path's one
+pin that is three) and five things to change in the code. None
+changes what a user sees but the two answers named below.
+
+- **One reset at a time.** `heal`'s three resets are called from
+  the listeners, MQTT, the probe, the display task and `net`, and
+  two could run at once: the second took the first's wake of the
+  MQTT goodbye, and a reboot's time raced a mode switch's frozen
+  record. `heal::claim` lets the first go on and holds the rest; a
+  self-heal claims after its hold for a ringing alarm. Two `/reload`
+  135 ms apart made one boot.
+- **The persist task says "saved"; leaving is `net`'s.**
+  `storage` tells each save, with the network written, to
+  `net::leave_task`, and the rule is `core`'s `net::leaves`: a
+  changed network on the station, any network on the access point.
+  A clock with no `nvs` partition never left the access point while
+  the form said it would restart: a reset there comes back with no
+  network, so the form answers `503` instead.
+- **The HTTP routes as a table in `core`.** `http::route` makes a
+  `Route` of the method, the path and the mode, with what it reads
+  of a body, what guards it and whether it only writes a response;
+  the tests hold the table to the pages' rules, which were kept by
+  reading. A route's credentials are asked for in one place,
+  `http::cleared`, by `Route::guard`, after the new token's body has
+  parsed, so a bad body still does not cost the PIN. The
+  `bench-hang` routes are not `core`'s and ask `auth` themselves. A
+  `POST` with no `Content-Length` to `/settings` or `/ha` on the
+  access point, a `411` before, is the portal's redirect.
+- **The sound pins lent, not shared.** The buzzer task owns
+  `buzzer::Pins` and sends them in the clip task's request; they
+  come back with `DONE`, one for every `START`, and the amplifier's
+  state is a field of them. The `unsafe` second handle in `main.rs`
+  is gone. `clip::play` must not be dropped before it returns.
+- **No statics in `core`** but `melody`'s installed pack, which
+  everything that reads the melody table reads: `settings` and
+  `auth` are split, the one shared value, the PIN and its signal in
+  `src/`, the rules in `core` with the time and the set token as
+  arguments. `core` no longer depends on `embassy-sync`.
+
+The main stack went from 89 408 to 89 048 bytes over the five, 240
+of it the save's signal and 64 the one place for credentials.
+
+On test-clock, by `curl`, the scripts and the serial log, in the
+station and on its access point through a second Wi-Fi adapter:
+every route as the table says, the guarded five refused with no
+credentials, the PIN good for one action, the setup form saved and
+the clock in the station 2 s later, notes and clips on each output
+with no underrun. On white-clock, by the user: the sound by ear on
+the buzzer, the line output and both, with the alarm and the output
+changed under a melody; the buttons and the hold into the access
+point and back; Home Assistant's settings and its `reload`; the PIN
+on the panel; a clip pack's upload; the pages in a browser.
+
+`scripts/verify-csrf.sh` takes the clock's name now: it compared
+the redirect with the name it was given, and the clock redirects to
+its address.
+
+Owed: a changed network over `/api` on the station, and a self-heal.
