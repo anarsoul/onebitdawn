@@ -5,18 +5,21 @@ names the limits; update the figures here when a test prints new ones.
 
 ## Pages and the response buffer
 
-`http::RESPONSE_BUF` is 8 KB, one per listener task (6 KB before
-2026-11-15, 4096 before 2026-11-02). It holds the whole page plus
-headers, and overflow is a 500, not a truncation.
+`http::RESPONSE_BUF` is 2 KB, one per listener task (8 KB until
+2026-12-01, when it held a whole page). It holds what an answer
+builds once, a head and a body that is not a page, and overflow
+there is a 500, not a truncation.
 
 - The headers are 126 bytes for a page (`HEADERS_MAX`).
-- `core::http::PAGE_MAX` (8032) is what a page may take. The `form`
-  tests build each page at its worst case and assert it: run `cargo
-  host-test` after adding a field or label; the test prints the sizes
-  with `-- --nocapture`.
-- `src/tz.js` (5.8 KB) is sent from one response buffer, and a `const`
-  assert in `src/http.rs` keeps it under `RESPONSE_BUF` with its
-  header; it was trimmed to comments of a line each to fit.
+- The longest body built once is the JSON, `form::JSON_MAX` (1536),
+  asserted against the buffer with its headers.
+- A page has no limit: the listener writes it again for each
+  bufferful through `core::http::Window`, from one `Sheet` of
+  `Settings`, `Status` and the setup page's networks (956 bytes of
+  the listener's future). The clock page with a full pack is four
+  pieces. The `form` tests print each page at its worst case with
+  `-- --nocapture`; the figures below are those.
+- `src/tz.js` (5.8 KB) goes to the socket from the image.
 
 Worst cases since 2026-11-15 (the PIN asked for at the click, the
 notices, the day checkboxes, the forms' own post):
@@ -40,12 +43,10 @@ The setup page's network list:
 
 - It stops at `form::NETWORK_LIST_BUDGET` (1900) bytes, strongest
   first, with a "N more not shown" line. A listed SSID of 32 `"` is
-  417 bytes of `<option>` through `HtmlStr` (twice per network), and
-  five of them would pass the buffer.
-- The rest of the page at its worst is 2324, and
-  `provision_page_budget_is_covered` locks the sum under `PAGE_MAX`.
-  The budget was set when the page had 3968 and stays, since twelve
-  networks is plenty.
+  417 bytes of `<option>` through `HtmlStr` (twice per network).
+- No buffer asks for the budget since 2026-12-01. It was set when a
+  page had 3968 bytes and stays, since twelve networks is plenty and
+  the page is read over the access point's link.
 
 ## Requests
 
@@ -123,6 +124,7 @@ the `ota_0` slot; the CI and the release run it.
 | 2026-11-27 | 27.0 → 89.5 KB | on `next`: the scan's two buffers an image each (2847 bytes) where they were a lap (30 847), 56 000 bytes, and the tasks of one mode joined in `net::mode_task`, 8008 (27 616 → 91 624) |
 | 2026-11-27 | 89.5 → 87.5 KB | on `next`: the mDNS socket holds two whole datagrams, 2944 bytes, where it held 1024, and eight of them where it held four (91 624 → 89 640) |
 | 2026-11-27 | 87.5 KB | on `next`: the auto-vibrato's waveforms and rules; 198 bytes of flash, nothing of the stack or `.rwtext` |
+| 2026-12-01 | 86.9 → 102.1 KB | `RESPONSE_BUF` from 8 KB to 2, a page sent in pieces; a listener's `Sheet` is 956 bytes of that back (89 032 → 104 576); 1.3 KB of flash |
 | 2026-11-28 | 87.5 KB | on `next`: a PT3 tune for two chips, 702 bytes of flash, nothing of the stack or `.rwtext` |
 | 2026-11-28 | 87.5 KB | on `next`: a PT3 tune's samples by runs, 76 bytes of `.rwtext` for the fill's choice of body (89 640 → 89 568); 2190 bytes of flash |
 | 2026-11-28 | 87.5 KB | a SID tune's samples by runs, 8 bytes of `.rwtext` (89 512 → 89 504); 2986 bytes of flash; `sid::Tune::block`'s frame is 1120 bytes, the run's steps |

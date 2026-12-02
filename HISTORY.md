@@ -4375,3 +4375,46 @@ the redirect with the name it was given, and the clock redirects to
 its address.
 
 Owed: a changed network over `/api` on the station, and a self-heal.
+
+## A page sent in pieces — built 2026-12-01, verified on test-clock 2026-12-02
+
+A second language (`PLAN.md`) would have put the clock page past the
+8 KB response buffer, which had been raised twice already and comes
+off the main stack three times over, once a listener. A page is now
+written once a piece through a window instead:
+
+- `core::http::Window`, a `fmt::Write` that drops the first `skip`
+  bytes, keeps the next that fit its buffer and counts all of them.
+  The page writers are as they were, synchronous and pure.
+- The listener takes a `Sheet` once (`Settings`, `Status`, the note,
+  the setup page's networks, whether there is a token; 956 bytes)
+  and writes the page again for each piece until the count is
+  reached. The first piece is built with the head, before a byte is
+  sent, so an error is still a 500. A later pass whose count differs
+  (a pack installed meanwhile) cuts the page there.
+- Every HTML body goes this way, the saved page too: its side effect
+  is `respond`'s, the page is only written from the trial settings.
+  Any other answer is built once, as before. `tz.js` goes to the
+  socket from the image.
+- `RESPONSE_BUF` is 2 KB, the JSON and its headers asserted against
+  it; `PAGE_MAX` is gone and the tests print the sizes.
+  `NETWORK_LIST_BUDGET` stays as a cap on the list.
+- Rejected: pages as parts each rendered whole (a limit a part, and
+  the lists have to be parts); asynchronous writers (`core::fmt` is
+  not).
+
+The main stack is 102.1 KB where it was 86.9 (104 576 from 89 032),
+for 1.3 KB of flash. The clock page with a full pack is four pieces.
+
+On test-clock, by `curl`, the firmware before it in the other slot
+for the comparison: the five pages byte for byte those of the old
+firmware but for the version, the time and the room; `tz.js` the
+source file; a page in 70 to 100 ms as before, the renders not to be
+told from the link's noise; 45 loads three at a time whole and
+alike, a fourth at once refused (three listeners); a refused form's
+notice; on the access point the setup page with its list (3807
+bytes, two pieces), the rescan and the saved page, the clock back on
+its network after it. The pages in a browser, by the user.
+
+Owed: the stack's deepest use with `stack-watch` (the statics fell,
+what runs on the stack is the one render it was).

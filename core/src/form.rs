@@ -634,10 +634,10 @@ fn write_tz_script(out: &mut impl core::fmt::Write, st: &Status) -> core::fmt::R
 /// is sized from; the test builds the worst case against it (1467
 /// bytes: every string full of control characters, six bytes each in
 /// JSON, which today's rules let into the SSID alone). `/api` answers
-/// from the response buffer, a page's, which is far larger.
+/// from the response buffer, which it must fit with its headers.
 pub const JSON_MAX: usize = 1536;
 
-const _: () = assert!(JSON_MAX <= crate::http::PAGE_MAX);
+const _: () = assert!(JSON_MAX + crate::http::HEADERS_MAX <= crate::http::RESPONSE_BUF);
 
 /// The settings as JSON (the SSID, then whether a password and a token
 /// are set, never their values), followed by the read-only status keys
@@ -1257,9 +1257,9 @@ A pack needs the clock flashed once over USB or from the web installer.",
 
 /// Bytes the setup page's list of networks may take, strongest first.
 /// A plain 32-byte SSID is about 104 bytes of `<option>`; one of 32 `"`
-/// is about 424, since `HtmlStr` writes it twice. Twelve plain ones fit;
-/// the test `provision_page_budget_is_covered` locks this against the
-/// rest of the page and `PAGE_MAX`.
+/// is about 424, since `HtmlStr` writes it twice. Twelve plain ones
+/// fit. No buffer asks for it since a page is sent in pieces: it keeps
+/// the page a few segments on the access point's link.
 pub const NETWORK_LIST_BUDGET: usize = 1900;
 
 /// A `Write` that only measures. What an `<option>` will cost before it
@@ -1542,7 +1542,6 @@ impl core::fmt::Display for ClipsPaused {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::PAGE_MAX;
 
     fn status(heal: bool) -> Status {
         Status {
@@ -2136,13 +2135,14 @@ mod tests {
     }
 
     /// Every page at its longest: every string at its limit, the notice,
-    /// a custom day list, every checkbox, the longest status.
+    /// a custom day list, every checkbox, the longest status. No limit
+    /// to hold them to, a page being sent in pieces: the sizes are
+    /// printed for `agents/sizes.md`.
     #[test]
-    fn pages_fit_the_response_buffer() {
+    fn pages_at_their_longest() {
         let out = pages(&worst_settings(), &status(true), longest_note());
         for (page, out) in Page::ALL.iter().zip(&out) {
-            println!("{page:?} page: {} bytes of {PAGE_MAX}", out.len());
-            assert!(out.len() <= PAGE_MAX, "{page:?}: {} bytes", out.len());
+            println!("{page:?} page: {} bytes", out.len());
             assert!(out.ends_with("</html>"), "{page:?}");
         }
         // And with the fullest pack there can be in the table: sixteen
@@ -2150,9 +2150,26 @@ mod tests {
         melody::install(Some(crate::pack::fullest()));
         let full = pages(&worst_settings(), &status(true), longest_note());
         for (page, full) in Page::ALL.iter().zip(&full) {
-            println!("{page:?} page with a full pack: {} bytes of {PAGE_MAX}", full.len());
-            assert!(full.len() <= PAGE_MAX, "{page:?}: {} bytes", full.len());
+            println!("{page:?} page with a full pack: {} bytes", full.len());
+            assert!(full.ends_with("</html>"), "{page:?}");
         }
+        // The listener sends a page a bufferful at a time, written
+        // again for each through a `Window`: the pieces are the page.
+        let (s, st) = (worst_settings(), status(true));
+        let mut pieces = Vec::new();
+        let mut buf = [0u8; crate::http::RESPONSE_BUF];
+        loop {
+            let mut window = crate::http::Window::new(&mut buf, pieces.len());
+            write_page(&mut window, &s, &st, longest_note()).unwrap();
+            let (kept, total) = (window.kept(), window.total());
+            pieces.extend_from_slice(&buf[..kept]);
+            assert_eq!(total, full[0].len());
+            if pieces.len() == total {
+                break;
+            }
+        }
+        assert_eq!(pieces, full[0].as_bytes());
+        assert!(pieces.len() > 3 * buf.len(), "more than three pieces");
         assert_eq!(full[0].matches("<option value=").count() - out[0].matches("<option value=").count() + melody::CLIP_COUNT, crate::pack::MAX_CLIPS);
         melody::install(None);
         // Play and Stop, each posted by the script to its own address
@@ -2604,9 +2621,10 @@ mod tests {
         assert!(out.contains("MQTT connected <b>10.1.1.5:1883</b>."), "{out}");
     }
 
-    /// The setup page without a list and everything else at its worst:
-    /// what the list's budget is measured against.
-    fn provision_page_fixed_worst() -> usize {
+    /// The setup page with more networks than its list's budget holds
+    /// and everything else at its worst: the list stops at the budget.
+    #[test]
+    fn provision_page_list_stops_at_its_budget() {
         let mut s = Settings::DEFAULT;
         s.hostname = Hostname::new(&"h".repeat(HOSTNAME_MAX)).unwrap();
         s.wifi.ssid = Text::new(&"\"".repeat(SSID_MAX)).unwrap(); // not listed: escaped into the field
@@ -2626,16 +2644,10 @@ mod tests {
         assert!(shown * one.0 <= NETWORK_LIST_BUDGET && (shown + 1) * one.0 > NETWORK_LIST_BUDGET, "the list stops at the budget");
         let fixed = out.len() - shown * one.0;
         println!("setup page without a list: {fixed} bytes; a hostile option is {} bytes", one.0);
-        fixed
-    }
-
-    #[test]
-    fn provision_page_budget_is_covered() {
-        assert!(provision_page_fixed_worst() + NETWORK_LIST_BUDGET <= PAGE_MAX);
     }
 
     /// Hostile SSIDs cost five or six bytes a character, twice: the list
-    /// stops within its budget and the page within the buffer.
+    /// stops within its budget.
     #[test]
     fn provision_page_survives_hostile_ssids() {
         let mut s = Settings::DEFAULT;
@@ -2646,8 +2658,7 @@ mod tests {
             .collect();
         let mut out = String::new();
         write_provision_page(&mut out, &s, &status(false), &hostile, Note::None).unwrap();
-        println!("setup page, hostile: {} bytes of {PAGE_MAX}", out.len());
-        assert!(out.len() <= PAGE_MAX, "{} bytes", out.len());
+        println!("setup page, hostile: {} bytes", out.len());
         let shown = out.matches("<option value=\"0").count();
         assert!((1..12).contains(&shown), "{shown} shown");
         assert!(out.contains(&format!("{} more not shown", 13 - shown)));
@@ -2672,7 +2683,7 @@ mod tests {
     /// The setup page with the twelve networks the scan keeps, every
     /// SSID at its longest; all of them within the budget.
     #[test]
-    fn provision_page_fits_the_response_buffer() {
+    fn provision_page_lists_twelve_networks() {
         let mut s = Settings::DEFAULT;
         s.hostname = Hostname::new(&"h".repeat(HOSTNAME_MAX)).unwrap();
         s.wifi.ssid = Text::new(&"o".repeat(SSID_MAX)).unwrap(); // stored but not listed: shown in the field
@@ -2681,8 +2692,7 @@ mod tests {
             .collect();
         let mut out = String::new();
         write_provision_page(&mut out, &s, &status(false), &networks, Note::Refused(FormError::BadValue, None)).unwrap();
-        println!("setup page: {} bytes of {PAGE_MAX}", out.len());
-        assert!(out.len() <= PAGE_MAX, "{} bytes", out.len());
+        println!("setup page: {} bytes", out.len());
         assert_eq!(out.matches("<option value=\"").count(), 13, "twelve networks and Other");
         assert!(!out.contains("more not shown"));
         assert!(out.contains("Other, typed below</option>"));
@@ -2704,6 +2714,5 @@ mod tests {
         s.wifi.ssid = Text::new("a<b").unwrap();
         write_saved_page(&mut saved, &s).unwrap();
         assert!(saved.contains("<b>a&lt;b</b>"));
-        assert!(saved.len() <= PAGE_MAX);
     }
 }

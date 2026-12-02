@@ -27,7 +27,7 @@ half is no hardware but the state, `core` having no statics but
 | `buttons` | event types | GPIO task |
 | `clock` | calendar arithmetic | the offset and the carry |
 | `carry` | record codec | RTC static and reset gate |
-| `http` | head parser and `RESPONSE_BUF` | sockets |
+| `http` | head parser, `RESPONSE_BUF` and `Window` | sockets |
 | `ota` | image constants, `Slot`, `hash_chunk`, `version_from` | flash and partitions |
 | `pack` | the clip pack's layout and checks | the partition, its mapping and the upload |
 | `clip` | `Player`, `Stream` and the ring's `Pacer` | I2S0, its DMA ring and the pin |
@@ -155,8 +155,8 @@ over the settings' token, `token_enabled`.
 
 **`core/src/http.rs`**: `Method`, `Head` (`content_length` is `None`
 when the header is absent, and `transfer_encoding` says one was sent),
-`parse_head`, `admit`; `RESPONSE_BUF` and `PAGE_MAX`, which the page
-tests assert against. `route` names what a request is for, a `Route`,
+`parse_head`, `admit`; `RESPONSE_BUF`, and `Window`, the `Write` that
+keeps one bufferful of a page from an offset and counts the rest. `route` names what a request is for, a `Route`,
 from the method, the path and the mode; `Route::takes` is what it
 reads of a body (`Takes`: nothing, a form, an upload's stream),
 `guard` what it asks for (`Guard`) and `reads_only` whether it only
@@ -931,7 +931,8 @@ Covered:
   panel map, the palette and brightness tables.
 - Settings: the hostname, password and token rules, the record round
   trip and every older version.
-- Web: the form parser and the page sizes against `PAGE_MAX`, the
+- Web: the form parser, the pages at their longest and one of them
+  through `Window`s, the
   JSON at its longest against `JSON_MAX`, the head
   parser, the PIN and token header rules.
 - Image and state: the appended-hash split, the carry codec (an older

@@ -2,25 +2,61 @@
 // Copyright (c) 2026 Vasily Khoruzhick
 
 //! The part of the HTTP server that needs no socket: the request head
-//! parser, the routes and what each takes and asks for, `admit`, and
-//! the response buffer's size, which the pages are checked against on
-//! the host.
+//! parser, the routes and what each takes and asks for, `admit`, the
+//! response buffer's size and the `Window` a page is sent through.
 
 use crate::form::Page;
 
-/// The response buffer: the whole page plus headers must fit, and
-/// overflow is a 500, not a truncation. The worst-case pages are
-/// measured by the tests in `form`. One per listener task; raised
-/// from 4096 to 6 KB for the settings page's unsaved-changes script,
-/// and to 8 KB on 2026-11-15 (the user's figure) for the clock page's
-/// day checkboxes and the script that posts a form and keeps what was
-/// typed, with room for what comes after.
-pub const RESPONSE_BUF: usize = 8 * 1024;
+/// The response buffer, one per listener task: an answer built once
+/// (a redirect, a line of text, the JSON) must fit it with its
+/// headers, and overflow there is a 500, not a truncation. A page
+/// does not have to: it is sent a bufferful at a time through a
+/// `Window`. `form` asserts the JSON against it.
+pub const RESPONSE_BUF: usize = 2 * 1024;
 
-/// What a page body may take of it: the status line and headers the
-/// firmware writes first are 126 bytes for a page (`HEADERS_MAX`),
-/// rounded up with room to grow.
-pub const PAGE_MAX: usize = RESPONSE_BUF - 160;
+/// One bufferful of a page too long for the buffer: a `Write` that
+/// drops the first `skip` bytes written to it, keeps what then fits
+/// `buf` and counts everything. The page is written again for each
+/// piece, from the same values, with `skip` moved on by what the last
+/// kept; `total` says when that is all of it, and is the same every
+/// time unless something the page reads changed in between. Never an
+/// error: what does not fit is the next piece's.
+pub struct Window<'a> {
+    buf: &'a mut [u8],
+    skip: usize,
+    kept: usize,
+    total: usize,
+}
+
+impl<'a> Window<'a> {
+    pub fn new(buf: &'a mut [u8], skip: usize) -> Self {
+        Window { buf, skip, kept: 0, total: 0 }
+    }
+
+    /// Bytes of `buf` filled.
+    pub fn kept(&self) -> usize {
+        self.kept
+    }
+
+    /// Bytes written in all: the page's length, once it is written.
+    pub fn total(&self) -> usize {
+        self.total
+    }
+}
+
+impl core::fmt::Write for Window<'_> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let bytes = s.as_bytes();
+        let at = self.total;
+        self.total += bytes.len();
+        // The part of `bytes` at or after `skip`, as far as there is room.
+        let from = self.skip.saturating_sub(at).min(bytes.len());
+        let n = (bytes.len() - from).min(self.buf.len() - self.kept);
+        self.buf[self.kept..self.kept + n].copy_from_slice(&bytes[from..from + n]);
+        self.kept += n;
+        Ok(())
+    }
+}
 
 /// The longest body of a request that is not an upload: a form or an
 /// `/api` post. A longer one is not read, and the socket is closed with
@@ -591,5 +627,51 @@ mod tests {
         assert_eq!(is_upload("POST /ota?x=1 HTTP/1.0\r\n\r\n"), Some(true));
     }
 
-    const _: () = assert!(PAGE_MAX + HEADERS_MAX <= RESPONSE_BUF);
+    /// A page taken in pieces is the page, whatever the piece: one
+    /// byte, a size that splits a character of two bytes, more than
+    /// the page.
+    #[test]
+    fn a_window_at_a_time_is_the_whole() {
+        use core::fmt::Write;
+        let write = |out: &mut Window<'_>| {
+            out.write_str("<p>")?;
+            let (degrees, word) = (21, "Привет");
+            write!(out, "{degrees} °C, {word}")?;
+            out.write_str("")?;
+            out.write_str("</p>")
+        };
+        let mut whole = [0u8; 64];
+        let mut w = Window::new(&mut whole, 0);
+        write(&mut w).unwrap();
+        let (kept, total) = (w.kept(), w.total());
+        assert_eq!(kept, total);
+        let whole = &whole[..total];
+        assert_eq!(core::str::from_utf8(whole).unwrap(), "<p>21 °C, Привет</p>");
+        for size in [1, 2, 3, 5, 7, total - 1, total, total + 9] {
+            let mut joined = [0u8; 64];
+            let mut skip = 0;
+            let mut passes = 0;
+            while skip < total {
+                let mut piece = [0u8; 64];
+                let mut w = Window::new(&mut piece[..size], skip);
+                write(&mut w).unwrap();
+                assert_eq!(w.total(), total);
+                let kept = w.kept();
+                assert_eq!(kept, size.min(total - skip));
+                joined[skip..skip + kept].copy_from_slice(&piece[..kept]);
+                skip += kept;
+                passes += 1;
+            }
+            assert_eq!(&joined[..total], whole, "pieces of {size}");
+            assert_eq!(passes, total.div_ceil(size));
+        }
+        // Past the end there is nothing, and no room is no error.
+        let mut none = [0u8; 4];
+        let mut w = Window::new(&mut none, total);
+        write(&mut w).unwrap();
+        assert_eq!((w.kept(), w.total()), (0, total));
+        let mut w = Window::new(&mut [], 0);
+        write(&mut w).unwrap();
+        assert_eq!((w.kept(), w.total()), (0, total));
+    }
 }

@@ -150,7 +150,7 @@ or one setting more.
 Owed: the user's decisions above, the header's layout, then all of
 it.
 
-### The pages in the browser's language, and a page sent in pieces — planned 2026-12-01, not built
+### The pages in the browser's language — planned 2026-12-01; step 1 (a page sent in pieces) verified 2026-12-02 and in `HISTORY.md`
 
 The pages are English alone, their text literals in `form.rs`'s
 `write!` calls. A second language is three steps, each of use
@@ -177,36 +177,8 @@ would be about 8360 of `PAGE_MAX`'s 8032, the others fit. The option
 labels are already apart from their values. The slot has 489 KB
 free; a language is some 10 KB.
 
-**Step 1: a page is sent in pieces.** Raising `RESPONSE_BUF` again
-(4, 6, 8 KB so far) is three times the rise off the main stack and
-meets the next language the same way. Instead a page is rendered
-once a piece through a window:
-
-- `core::http::Window`, a `fmt::Write` that drops the first `skip`
-  bytes, keeps the next that fit its buffer and counts all of them.
-  The page writers stay as they are, synchronous and pure.
-- The listener takes `Settings`, `Status`, the note (and the setup
-  page's networks) once, holds them, and renders the page again for
-  each piece at the next offset until the count is reached. The
-  first pass gives the first piece and the length before a byte is
-  sent, so an error is still a 500. A later pass whose count differs
-  (a pack installed meanwhile) closes the connection.
-- Only the `GET` pages (`Route::Page`, `Route::Setup`, the rescan's
-  page) go this way. An answer to a `POST` is built once, as now: its
-  side effect must not happen twice. `tz.js` goes to the socket from
-  its static.
-- `RESPONSE_BUF` falls to what the largest answer built once needs
-  (the JSON at `JSON_MAX` and the headers; 2 KB), which gives some
-  18 KB back to the main stack. `PAGE_MAX` stops being a limit; the
-  tests go on printing the sizes. `NETWORK_LIST_BUDGET` stays as a
-  cap on the list, not on the page.
-- Rejected: pages as parts each rendered whole (a limit a part, and
-  the lists have to be parts); asynchronous writers (`core::fmt` is
-  not).
-
-To measure: the time of one render of the longest page on the chip
-(a page of 8 KB in pieces of 2 KB is four or five), `.stack` before
-and after, and the snapshot's size in the listener's future.
+**Step 1: a page is sent in pieces — done**, `HISTORY.md`'s "A
+page sent in pieces". A page has no limit of its own now.
 
 **Step 2: the text in one module, behaviour unchanged.**
 `core/src/text.rs`: a `Text` of `&'static str` fields, one `static`
@@ -239,9 +211,9 @@ The user's decisions owed:
 - Whether a setting should override the browser. Proposed: not
   until somebody needs it.
 
-Owed: all three steps; `agents/sizes.md`, `agents/behaviour.md` and
-`AGENTS.md`'s "Sizes that bite" with step 1, `ARCHITECTURE.md` and
-`agents/modules.md` with the new module, `MANUAL.md` with step 3.
+Owed: steps 2 and 3; `ARCHITECTURE.md` and
+`agents/modules.md` with the new module, `agents/behaviour.md` and
+`MANUAL.md` with step 3.
 
 ## Three findings of a review of the pack maker (2026-11-27) — built on `next`, tried in headless Chromium
 
@@ -1527,6 +1499,8 @@ Sections in `HISTORY.md`, by title, with what each still owes (read
 again against the sections on 2026-11-24, when both files were
 condensed and the built sections moved there):
 
+- **A page sent in pieces** — the stack's deepest use with
+  `stack-watch`.
 - **Hold the self-heal while the alarm rings, and ring for five
   minutes** — the uplink pulled while the alarm rings.
 - **Codex review of 2026-11-07: eleven findings fixed** — released as

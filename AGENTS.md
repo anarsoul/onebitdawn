@@ -245,7 +245,7 @@ test; `refs` is under those of its readers, `clip` and `sid`). The full account 
 | `core/src/settings.rs`, `src/settings.rs` | `Settings`, its tables and rules, the flash record; the one shared value, its `Watch` |
 | `core/src/form.rs` | key=value parsing, `apply`, the JSON, the five pages and their scripts |
 | `core/src/auth.rs`, `src/auth.rs` | the rules of the API token and the panel PIN; the PIN there is and its signal to the panel |
-| `core/src/http.rs` | the head parser, the routes (`route`, `Route`), `admit`, `RESPONSE_BUF`, `PAGE_MAX` |
+| `core/src/http.rs` | the head parser, the routes (`route`, `Route`), `admit`, `RESPONSE_BUF`, the `Window` a page is sent through |
 | `core/src/mqtt.rs` | topics, routes, `SET_KEYS`, the discovery payload |
 | `core/src/mdns.rs` | the mDNS responder's messages: `respond`, `announce` |
 | `core/src/net.rs` | the station's self-heal rule: `Health`, told what the probe saw |
@@ -405,13 +405,15 @@ Each with its measurements in `agents/hardware.md`.
 
 Each with its figures in `agents/sizes.md`.
 
-- A page and its headers must fit `http::RESPONSE_BUF` (one per
-  listener); overflow is a 500, not a truncation. The `form` tests
-  build each page at its worst case against `http::PAGE_MAX`: run
-  `cargo host-test` after adding a field or a label (`-- --nocapture`
-  prints the sizes). The setup page's network list stops at
-  `form::NETWORK_LIST_BUDGET`. `src/tz.js` is held under the buffer by
-  a `const` assert.
+- An answer built once (a redirect, a line of text, the JSON) and
+  its headers must fit `http::RESPONSE_BUF` (one per listener);
+  overflow is a 500, not a truncation. A page does not have to fit:
+  the listener writes it again for each bufferful through
+  `http::Window`, so a page writer stays pure, reads nothing but what
+  it is given and has no side effect, and what it is given is taken
+  once a request (`Sheet` in `src/http.rs`). An HTML body goes that
+  way, never into the buffer. The setup page's network list stops at
+  `form::NETWORK_LIST_BUDGET`.
 - `http::REQUEST_BUF` bounds a request's head; a body stays on the
   socket. A form's body must fit `http::BODY_MAX`, which the `form`
   tests measure each form against: run them after adding a field.

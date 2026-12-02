@@ -46,12 +46,13 @@ use embassy_time::{Duration, with_timeout};
 use embedded_io_async::{Read, Write};
 use log::{info, warn};
 
-use onebitdawn_core::http::{BODY_MAX, Guard, HEADERS_MAX, Method, Own, PAGE_MAX, RESPONSE_BUF, Refused, Route, Takes, admit, parse_head, route};
+use onebitdawn_core::http::{BODY_MAX, Guard, HEADERS_MAX, Method, Own, RESPONSE_BUF, Refused, Route, Takes, Window, admit, parse_head, route};
 
 use crate::buzzer;
 use crate::config::HTTP_PORT;
 use crate::form::{self, Allow, FormError, HealStamp, LocalNow, Note, Page, Status};
-use crate::net::{self, Mode};
+use crate::settings::Settings;
+use crate::net::{self, Mode, Networks};
 use crate::{auth, clock, display, heal, mqtt, ota, pack, sensors, settings, storage, watchdog};
 
 /// The tab icon: the panel as pixel art, a 32 px `12:34` and a 16 px
@@ -62,7 +63,6 @@ const FAVICON: &[u8] = include_bytes!("favicon.ico");
 /// `/tz.js`, the browser-zone script of the timezone field; it must fit
 /// the response buffer after its header.
 const TZ_JS: &[u8] = include_bytes!("tz.js");
-const _: () = assert!(TZ_JS.len() + 128 <= RESPONSE_BUF, "tz.js does not fit the response buffer");
 
 /// Connections served at once, each with its own buffers and task.
 pub const LISTENERS: usize = 3;
@@ -164,21 +164,125 @@ pub fn log_status() {
     info!("http: {line} (accepted/served/head timeouts)");
 }
 
-/// A fixed buffer with `core::fmt::Write`; overflow is an error, not a
-/// truncation, so a page that outgrows it is noticed.
+/// A fixed buffer with `core::fmt::Write` for what an answer builds
+/// once: its head, and a body that is not a page. Overflow is an
+/// error, not a truncation, so an answer that outgrows it is noticed.
+/// `more` is what follows the buffer on the socket.
 struct Response {
     buf: [u8; RESPONSE_BUF],
     len: usize,
+    more: More,
+}
+
+/// The rest of an answer, which the buffer does not hold. The page is
+/// the large one, and there is no heap to put it on.
+#[allow(clippy::large_enum_variant)]
+enum More {
+    Nothing,
+    /// Bytes of the image: the timezone script.
+    Fixed(&'static [u8]),
+    /// A page, sent a bufferful at a time: `first` of its `total`
+    /// bytes are in the buffer, after the head.
+    Page { sheet: Sheet, first: usize, total: usize },
+}
+
+/// A page and the values it is written from, taken once and held for
+/// as long as it is being sent: it is written anew for every piece
+/// (`core`'s `Window`), and every time must be the same page.
+struct Sheet {
+    kind: Kind,
+    settings: Settings,
+    status: Status,
+    note: Note,
+    /// The setup page's list; empty for the others.
+    networks: Networks,
+    /// The system page's: whether there is a token.
+    token: bool,
+}
+
+enum Kind {
+    Page(Page),
+    Setup,
+    /// The answer to a setup form that was saved.
+    Saved,
+}
+
+impl Sheet {
+    fn new(kind: Kind, settings: Settings, note: Note) -> Self {
+        let networks = match kind {
+            Kind::Setup => net::networks(),
+            _ => Networks::new(),
+        };
+        Sheet { kind, settings, status: status(), note, networks, token: auth::token_enabled() }
+    }
+
+    fn write(&self, out: &mut Window<'_>) -> core::fmt::Result {
+        let (s, st) = (&self.settings, &self.status);
+        match self.kind {
+            Kind::Page(Page::Clock) => form::write_page(out, s, st, self.note),
+            Kind::Page(Page::Settings) => form::write_settings_page(out, s, st, self.note),
+            Kind::Page(Page::HomeAssistant) => form::write_ha_page(out, s, st, self.note),
+            Kind::Page(Page::System) => form::write_system_page(out, s.hostname.as_str(), st, self.token),
+            Kind::Page(Page::Clips) => form::write_clips_page(out, s.hostname.as_str(), st),
+            Kind::Setup => form::write_provision_page(out, s, st, &self.networks, self.note),
+            Kind::Saved => form::write_saved_page(out, s),
+        }
+    }
 }
 
 impl Response {
     fn new() -> Self {
-        Response { buf: [0; RESPONSE_BUF], len: 0 }
+        Response { buf: [0; RESPONSE_BUF], len: 0, more: More::Nothing }
     }
 
     fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len]
     }
+
+    /// The answer's body is this page: its first piece goes after the
+    /// head already in the buffer.
+    fn page(&mut self, sheet: Sheet) -> core::fmt::Result {
+        let (first, total) = piece(&mut self.buf[self.len..], &sheet, 0)?;
+        self.len += first;
+        self.more = More::Page { sheet, first, total };
+        Ok(())
+    }
+}
+
+/// Fill `buf` with the page from its byte `skip` on. How many bytes
+/// that was, and the page's length.
+fn piece(buf: &mut [u8], sheet: &Sheet, skip: usize) -> Result<(usize, usize), core::fmt::Error> {
+    let mut window = Window::new(buf, skip);
+    sheet.write(&mut window)?;
+    Ok((window.kept(), window.total()))
+}
+
+/// Send the answer: the buffer, then what follows it. A page is
+/// written again for each bufferful; one that comes out another length
+/// than the first time (a clip pack installed under it) is cut short
+/// there, and the browser's reload is the cure.
+async fn send(socket: &mut TcpSocket<'_>, out: &mut Response) -> Result<(), embassy_net::tcp::Error> {
+    socket.write_all(out.as_bytes()).await?;
+    let Response { buf, more, .. } = out;
+    match more {
+        More::Nothing => {}
+        More::Fixed(bytes) => socket.write_all(bytes).await?,
+        More::Page { sheet, first, total } => {
+            let (mut sent, total) = (*first, *total);
+            while sent < total {
+                let kept = match piece(buf, sheet, sent) {
+                    Ok((kept, again)) if again == total && kept > 0 => kept,
+                    _ => {
+                        warn!("http: the page changed while it was sent, cut at {sent} of {total}");
+                        break;
+                    }
+                };
+                socket.write_all(&buf[..kept]).await?;
+                sent += kept;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Response {
@@ -362,7 +466,8 @@ fn status_line(out: &mut Response, status: &str, content_type: &str) -> core::fm
     Ok(())
 }
 
-const _: () = assert!(PAGE_MAX + HEADERS_MAX <= RESPONSE_BUF);
+// A head leaves a page's first piece most of the buffer.
+const _: () = assert!(HEADERS_MAX <= RESPONSE_BUF / 4);
 
 /// Back to the clock page, or the setup form on the access point.
 fn redirect_home(out: &mut Response, note: Note) -> core::fmt::Result {
@@ -530,7 +635,7 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
     match req.route {
         Route::Setup => {
             status_line(out, "200 OK", "text/html; charset=utf-8")?;
-            form::write_provision_page(out, &settings::get(), &status(), &net::networks(), note_from_query(req.query))?;
+            out.page(Sheet::new(Kind::Setup, settings::get(), note_from_query(req.query)))?;
         }
         // The settings pages are the station's: on the access point
         // their paths go the captive portal's way, to the setup form.
@@ -540,14 +645,7 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
         // `GET`, which any site's `<img>` can send.
         Route::Page(page) => {
             status_line(out, "200 OK", "text/html; charset=utf-8")?;
-            let (s, st, note) = (settings::get(), status(), note_from_query(req.query));
-            match page {
-                Page::Clock => form::write_page(out, &s, &st, note)?,
-                Page::Settings => form::write_settings_page(out, &s, &st, note)?,
-                Page::HomeAssistant => form::write_ha_page(out, &s, &st, note)?,
-                Page::System => form::write_system_page(out, s.hostname.as_str(), &st, auth::token_enabled())?,
-                Page::Clips => form::write_clips_page(out, s.hostname.as_str(), &st)?,
-            }
+            out.page(Sheet::new(Kind::Page(page), settings::get(), note_from_query(req.query)))?;
         }
         Route::SetupForm => {
             // The provisioning form: the network keys are allowed, since
@@ -576,7 +674,7 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
                 }
                 Ok(()) => {
                     status_line(out, "200 OK", "text/html; charset=utf-8")?;
-                    form::write_saved_page(out, &trial)?;
+                    out.page(Sheet::new(Kind::Saved, trial, Note::None))?;
                     if trial == current {
                         warn!("http: network {} posted unchanged, leaving the access point", trial.wifi.ssid.as_str());
                         return Ok(Then::Join);
@@ -639,7 +737,7 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
         Route::TzScript => {
             // The browser-zone script of both forms' timezone field.
             out.write_str("HTTP/1.0 200 OK\r\nContent-Type: text/javascript\r\nConnection: close\r\nCache-Control: max-age=86400\r\n\r\n")?;
-            out.write_bytes(TZ_JS)?;
+            out.more = More::Fixed(TZ_JS);
         }
         Route::Moved => {
             // The pages the system page replaced: an older README, the
@@ -939,7 +1037,7 @@ pub async fn http_task(stack: Stack<'static>, index: usize) -> ! {
         };
         let mut then = Then::Close;
         // The one response buffer of the loop: a second one for the
-        // refusal cost 6 KB of static RAM per listener (2026-11-07).
+        // refusal would be as much static RAM again per listener.
         let mut out = Response::new();
         let served = match req {
             Ok(req) => {
@@ -980,7 +1078,7 @@ pub async fn http_task(stack: Stack<'static>, index: usize) -> ! {
         };
         if !out.as_bytes().is_empty() {
             me.set(State::Writing);
-            if let Err(e) = socket.write_all(out.as_bytes()).await {
+            if let Err(e) = send(&mut socket, &mut out).await {
                 warn!("http: L{index} write: {e:?}");
             }
         }

@@ -206,7 +206,8 @@ executor.
 
 - **HTTP** (`src/http.rs` over `core::http` and `core::form`): an
   HTTP/1.0 server, one request per connection, a fixed response buffer
-  per listener that holds a whole page. Five pages: `/`, `/settings`
+  per listener, which a page goes through a piece at a time, written
+  again for each (`http::Window`). Five pages: `/`, `/settings`
   and `/ha`, each a partial-update form, `/clips` and `/system`, and `/api` with the
   same keys as form-encoded in, JSON out. `form::apply` works on a copy
   of the settings and commits all or nothing. What a request is for
