@@ -211,10 +211,16 @@ minute, in a minute of a SID clip previewed with the pages asked
 over it; the same clip previewed earlier did not reach it, and why
 that minute did is not known.
 
-So 80 KB of it is never touched, and the running firmware goes
-deepest; some 4 KB of either figure is `esp-storage`'s sector on the
-stack under a read of the flash. Not seen: the
-access point, a clip on the line output. A build with the
+With a page sent in pieces and its text in `text::Lang` (2026-12-02,
+the same board, the stack at 104 456 bytes): the boot 8100, and 8004
+at the deepest in four minutes of the five pages and `/tz.js` three
+at a time a hundred times over, `/api`, 20 saves and ten previews. On
+the access point: the boot 8100, and 4584 in five minutes of the
+setup page three at a time ninety times and a rescan.
+
+So 95 KB of it is never touched; some 4 KB of either figure is
+`esp-storage`'s sector on the stack under a read of the flash. Not
+seen: a clip on the line output. A build with the
 feature: `cargo build --release --features stack-watch`; the lines
 are "stack, the boot", "stack, since the boot" in the heartbeat and
 "stack, at the reset".

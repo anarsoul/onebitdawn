@@ -1531,8 +1531,6 @@ Sections in `HISTORY.md`, by title, with what each still owes (read
 again against the sections on 2026-11-24, when both files were
 condensed and the built sections moved there):
 
-- **A page sent in pieces** — the stack's deepest use with
-  `stack-watch`.
 - **Hold the self-heal while the alarm rings, and ring for five
   minutes** — the uplink pulled while the alarm rings.
 - **Codex review of 2026-11-07: eleven findings fixed** — released as

@@ -4416,5 +4416,77 @@ notice; on the access point the setup page with its list (3807
 bytes, two pieces), the rescan and the saved page, the clock back on
 its network after it. The pages in a browser, by the user.
 
-Owed: the stack's deepest use with `stack-watch` (the statics fell,
-what runs on the stack is the one render it was).
+The stack's deepest use with `stack-watch` (2026-12-02, with the
+pages' text in `text::Lang` as well, the stack at 104 456 bytes): the
+boot 8100 as before, 8004 running and 4584 on the access point
+(`agents/sizes.md`). Nothing owed.
+
+## The access point stalls an rtl8xxxu dongle after it joins — seen and traced 2026-12-02 on test-clock; nothing changed, not solved
+
+An RTL8723BU dongle (rtl8xxxu) that joins the clock's access point
+loses most of the clock's answers from about 2 s to 6.5 s after the
+join, in a third of joins and more (7 of 24, 7 of 18, 9 of 24, 5 of
+11): the setup page asked for at once comes cut or not at all. The
+clock hears every frame of the dongle's; DNS answers pass, pings and
+TCP do not. An mt7601u dongle has no such stall (30 of 32 joins
+clean), only a second or two of late delivery after a join. Decided:
+no change in the firmware for it. A phone's captive portal on the
+access point is not tried and stays owed.
+
+What it is, on the air (the mt7601u as a monitor: `dumpcap`'s
+capabilities make `mon0` without root, and the dongle joined to the
+same access point parks the radio on the channel):
+
+- The stall begins when the clock opens its block ack session for
+  sending. An aggregated frame of the clock's does not reach the
+  dongle; the clock asks for a block ack (BAR, at 1 Mbit/s); the
+  dongle answers each, truthfully, that the frame did not arrive
+  (435 of 831 answers), and the clock asks again, up to 60 times in
+  150 ms and 100 to 260 a second, before it sends the frame again at
+  a low rate. Its data is two to six frames a second meanwhile.
+- Outside the stall the clock sends a frame about 1.75 times to
+  either dongle, with the dongle's ACK on the air after each.
+
+What it is not:
+
+- The clock's aggregation is what it needs: with
+  `ControllerConfig::with_ampdu_tx_enable(false)` 0 of 14 joins
+  stall (4 of 10 with it on). Not kept: it makes the station's pages
+  slower (median 114 to 158 ms), and the fault is not ours to work
+  round.
+- The channel's width: the access point is the driver's default of
+  40 MHz, and held to 20 it stalls the same (7 of 24). Holding it
+  takes `set_bandwidths` and then `set_channel` with no secondary,
+  again after every station that leaves, the beacon going back to 40
+  after the first station otherwise. Built, tried and reverted.
+- The combined mode: the access point alone (`Config::AccessPoint`)
+  stalls 5 of 16.
+- The board's receiver, antenna or place on the bench: as a station
+  on the home access point the clock sends a frame 1.2 times and is
+  sent one 1.4 times, with no BAR at all; moved level with the
+  dongles it stalls as before.
+- The roles turned round, the dongle a hotspot and the clock its
+  station on the same channel: no stall in five joins, no ping lost,
+  some 90 BARs a capture, each answered once.
+- In rtl8xxxu (a module built out of the tree with trial
+  parameters): Bluetooth coexistence (idle type 0, or frozen: 6 and
+  3 of 16 stall), `REG_R2T_SIFS`. The RSC bits of
+  `REG_RESPONSE_RATE_SET`, both set on 40 MHz, took the duplicates
+  the dongle receives from a half to a twentieth in one run and left
+  the stall; rtw88 sets them for no 8723 chip either, so that is an
+  observation, not a found omission.
+- The stray bits in the dongle's block ack (frames ahead of the
+  window marked received): absent in some joins that stall, present
+  with the clock a station, which does not.
+
+So it is the driver's access point re-asking for a block ack, against
+this dongle. Its code is binary (`libpp.a`, `libnet80211.a` of
+`esp-wifi-sys`, symbols kept: `ppReSendBar`, `ppPrepareBarFrame`;
+`ppRecordBarRRC` is in the chip's ROM) and no source is published.
+
+Not tried, for whoever comes back to it: a client that is neither
+dongle (a phone, a laptop) under the monitor, which says whether the
+BAR storm is this dongle's alone; another channel; another clock;
+the disassembly of `ppReSendBar`. The captures are in `bench/air/` of the
+user's tree, not in the repository.
+
