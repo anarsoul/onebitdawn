@@ -82,7 +82,7 @@ is poor, and a reconnect when a much stronger BSSID of the same
 network is seen, is the obvious shape; nothing is designed. A
 feature, so for `next`, not for master before v0.5.
 
-### A clip shaped for the output the clock has — considered 2026-12-01, not designed
+### A clip shaped for the output the clock has — a new clip version chosen 2026-12-01, not designed
 
 Today the pack maker chooses the high-pass and the limiter for an
 output (`Shape::new` of each converter, by `--sound-output` and
@@ -95,35 +95,60 @@ written.
 The idea: a clip made with the defaults says so, and the clock takes
 the defaults of the output it has.
 
-- The firmware's part is small: only what is given to `Shaper::new`
-  changes, nothing in `.rwtext`. The corners of the defaults are few
-  (300 and 100 Hz at three rates), a `const` table in `core`, the chip
-  having no tangent.
-- The header has no mark of "the defaults": a flag bit is needed, with
-  the buzzer's values still in the header, so an older firmware plays
-  the clip as a buzzer's.
-- A fitted knee (`knee=auto`, the speaker's `Limiter`) is a tune's own
-  and cannot be worked out on the clock: it goes into the header as a
-  second value. A module has two spare bytes; a PT3 clip's knee is
-  four bits of its flags and a place for a second must be found.
-  Whether a firmware at v0.5 ignores those bytes is not checked.
-- The clock cannot know of a speaker in the buzzer's place. `line`
-  and `split` could mean the amplifier's defaults with no new setting;
-  the speaker mod needs one (a checkbox), or keeps its own pack.
-- The speaker's pack and the amplifier's differ by the limiter alone
-  (`loudest`, `cleanest`), a taste and not the hardware.
-- A sound file's shaping is in its samples and stays the pack's; a
-  clip with options of its own does not follow the setting either,
-  which the manual would have to say.
+The way chosen (2026-12-01): a new version of the clip for the three
+kinds a `Shaper` plays, with a longer header. A module, a PT3 tune
+and a SID tune get it; a sound file's shaping is in its samples and
+stays the pack's.
+
+- The header holds what the clock cannot work out: the high-pass's
+  section for each output (the chip has no tangent), with how many
+  times it is applied, the limiter's drive and release for each, and
+  the knee fitted to the tune (`knee=auto`, the speaker's `Limiter`),
+  which takes playing the tune on the host.
+- And a flag: whether the clip was made with the defaults. With it
+  set the clock takes the values of the output it has; with it clear
+  the clip has options of its own, one set, played as it is whatever
+  the output.
+- A longer header ends the search for room in the old ones: a PT3
+  clip's has no byte left (its noise byte's values over 16 would have
+  done, at a noise of 16 only), a module's has two.
+- v0.5 skips a clip of a version it does not know and keeps the rest
+  of the pack, so a clock rolled back there loses these clips. Four
+  of the default pack's eight are lost there already (16-bit
+  samples); the other four, Keygen, lera, Serial Dawn and
+  Synchronization, would go with them. The maker writes the old
+  version for `--firmware 0.5`, as `Firmware::plays` has it for the
+  others, and for v0.6 if that is released before this.
+- The version's digit is taken: a module's says how its samples are
+  kept (`XMC2`, `XMC3`, `XMC4`) and a SID tune's whether the record
+  is packed (`SID1`, `SID2`), a PT3 tune's whether it is for two
+  chips. Either a new digit for each of them or one new version a
+  kind with those in its flags; `XMC5`, `SID3` and `PT33` are what
+  the tests hold as the next ones.
+- The firmware's part is what is given to `Shaper::new`, by the
+  version and the output; nothing in `.rwtext`. Every older version
+  is read as it is now.
 - The clips' bytes change, so `cargo pack-test`'s clips are made
   again.
 
-Worth it for a clock with a mod only; for a stock buzzer it is nothing
-or one setting more. The smallest useful part is the amplifier's
-defaults taken from `output`.
+Not decided:
 
-Owed: the user's decision on the shape of it (which parts, a setting
-or not), then the design.
+- What the clock takes for the output. It cannot know of a speaker in
+  the buzzer's place: `line` and `split` could mean the amplifier's
+  values with no new setting, and the speaker mod then needs one (a
+  checkbox) or keeps its own pack.
+- The speaker's pack and the amplifier's differ by the limiter alone
+  (`loudest`, the player's own knee, and `cleanest`, the fitted one),
+  a taste and not the hardware: whether the clock chooses between
+  the two, and by what.
+- The manual has to say that a sound file and a clip with options of
+  its own do not follow the output.
+
+Worth it for a clock with a mod only; for a stock buzzer it is nothing
+or one setting more.
+
+Owed: the user's decisions above, the header's layout, then all of
+it.
 
 ## Three findings of a review of the pack maker (2026-11-27) — built on `next`, tried in headless Chromium
 
