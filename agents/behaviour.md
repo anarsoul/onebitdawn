@@ -23,7 +23,7 @@ API_TOKEN='…' scripts/ota.sh <ip>               # later updates, over the LAN
 scripts/ota.sh                                  # just the image file, for http://<ip>/system
 API_TOKEN='…' scripts/reload.sh <ip>            # software reset with the carry record, waits for the clock to come back
 scripts/pin.sh <ip> <serial-log>                # POST /pin, then the four digits read back from the monitor's log
-scripts/verify-csrf.sh <ip>                     # a foreign Origin or Host is refused, the clock's own pages and a script are not
+scripts/verify-csrf.sh <ip-or-name>             # a foreign Origin or Host is refused, the clock's own pages and a script are not
 ```
 
 - `cargo run` flashes with espflash and opens the monitor;

@@ -130,7 +130,7 @@ WIFI_SSID='…' WIFI_PASSWORD='…' TZ_RULE='<-07>7' API_TOKEN='…' cargo run -
 API_TOKEN='…' scripts/ota.sh <ip>        # update over the LAN; with no arguments just the image file
 API_TOKEN='…' scripts/reload.sh <ip>     # software reset with the carry record
 scripts/pin.sh <ip> <serial-log>         # POST /pin, the digits from the monitor's log
-scripts/verify-csrf.sh <ip>              # a foreign Origin or Host is refused
+scripts/verify-csrf.sh <ip-or-name>      # a foreign Origin or Host is refused
 scripts/sizes.sh                         # the main stack against its floor, the image against its slot; the CI runs it
 API_TOKEN='…' scripts/clips.sh <ip> [pack]   # write a clip pack; with no arguments make packs/clips-default.bin
 ```

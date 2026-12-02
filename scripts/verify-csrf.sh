@@ -4,13 +4,14 @@
 # Checks that the clock refuses what another site's page could make a
 # browser send: a POST with a foreign Origin, any request under a Host
 # that is not the clock's, and that its own pages and a script still
-# get through. Needs curl. Usage: verify-csrf.sh <ip>
+# get through. Needs curl. Usage: verify-csrf.sh <ip-or-hostname>
 #
-# Give the address, not the name: the redirect is checked against it.
-# The colour is stepped once and put back.
+# A request under another name is sent to the clock's address, whatever
+# name it was reached by, so the redirect is checked against the address
+# curl connected to. The colour is stepped once and put back.
 set -u
 
-host=${1:?usage: $0 <ip>}
+host=${1:?usage: $0 <ip-or-hostname>}
 base="http://$host"
 fail=0
 
@@ -46,8 +47,10 @@ expect 403 "POST /pin, foreign Origin" -X POST -H 'Origin: http://evil.example' 
 echo "A name that is not the clock's"
 expect 302 "GET /, Host evil.example" -H 'Host: evil.example' "$base/"
 expect 302 "GET /api, Host evil.example" -H 'Host: evil.example' "$base/api"
-where=$(curl -sS --max-time 5 -o /dev/null -w '%{redirect_url}' -H 'Host: evil.example' "$base/system")
-[ "$where" = "$base/" ] && pass "sent to $where" || bad "sent to '$where', expected $base/"
+sent=$(curl -sS --max-time 5 -o /dev/null -w '%{redirect_url} %{remote_ip}' -H 'Host: evil.example' "$base/system")
+where=${sent% *}
+ip=${sent##* }
+[ -n "$ip" ] && [ "$where" = "http://$ip/" ] && pass "sent to $where" || bad "sent to '$where', expected http://$ip/"
 expect 403 "POST /api, Host evil.example" -d "color=$other" -H 'Host: evil.example' "$base/api"
 expect 403 "POST /api, Host and Origin evil.example (rebinding)" -d "color=$other" \
     -H 'Host: evil.example' -H 'Origin: http://evil.example' "$base/api"

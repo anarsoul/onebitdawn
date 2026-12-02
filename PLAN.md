@@ -128,6 +128,9 @@ forms save or come back with their field, `scripts/reload.sh`,
 `scripts/pin.sh` and `scripts/verify-csrf.sh` (by address) pass, a
 firmware upload is written and confirmed, and on the access point
 the setup form, the rescan and the portal's redirects work.
+`scripts/verify-csrf.sh` takes the clock's name as well now: it
+checked the redirect against the name it was given, and the clock
+redirects to its address.
 
 Owed: a clip pack's upload, and the pages in a browser.
 
