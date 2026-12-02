@@ -142,16 +142,26 @@ over the settings' token, `token_enabled`.
   `write_ha_page`, `write_clips_page`, `write_system_page`, and the
   setup form, over the shared `write_top` (head, heading, the line of
   links, the error notice).
-- Parts: `Check` (a checkbox with its hidden `0`), `SAVE` and
+- The words are none of its own: every writer takes a `&Lang`
+  (`text`), and `FIELDS` gives a key the label a language has for it.
+- Parts: `Check` (a checkbox with its hidden `0`), `Save` and
   `UNSAVED_JS` (a script compares the form with the defaults it was
   served with), the read-only `Status` lines, `Note` and `FIELDS`
   (what a page says of the post that led to it, with the bad field's
   label).
-- The PIN: `PIN_FORM` (the PIN's field, hidden until asked for) and
-  `PIN_JS` (`ask`, which posts `/pin` at a button's click and moves
+- The PIN: `PinForm` (the PIN's field, hidden until asked for),
+  `PinPhrases` (the script's tag and its table `L` of what it says)
+  and `PIN_JS` (`F`, which fills a phrase of the table, `ask`, which posts `/pin` at a button's click and moves
   the form under it, `say`, `go`, `back`, `up` for an upload), before
   the system page's `SYSTEM_JS` (four actions, a PIN each) or the
   clips page's `up('/clips')`.
+
+**`core/src/text.rs`**: `Lang`, every word of the pages in one
+language, declared by the `text!` macro so the tests can walk it;
+`EN` is the one there is. `Tpl<N>` is a phrase with `N` values,
+`{0}` on, and `Fill` writes it; `Js` writes a script's table of
+phrases, `var L={…};`, escaped for a script. The tests hold every
+phrase to its values.
 
 **`core/src/http.rs`**: `Method`, `Head` (`content_length` is `None`
 when the header is absent, and `transfer_encoding` says one was sent),

@@ -7,6 +7,7 @@
 use core::fmt::Write as _;
 
 use crate::melody;
+use crate::text::{Js, Lang};
 use crate::mqtt::Link;
 use crate::sensors::{Tenths, fahrenheit_tenths};
 use crate::settings::{
@@ -97,25 +98,33 @@ pub struct HealStamp {
     pub ago_secs: Option<i64>,
 }
 
-const WEEKDAY_LABELS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
 /// A span of seconds as `3 d 4 h 12 min`, dropping leading zero parts;
-/// seconds only under a minute.
-struct Span(i64);
+/// seconds only under a minute. The units are the language's.
+struct Span<'a>(i64, &'a Lang);
 
-impl core::fmt::Display for Span {
+impl core::fmt::Display for Span<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let s = self.0.max(0);
         let (d, h, m) = (s / 86_400, s % 86_400 / 3600, s % 3600 / 60);
+        let [days, hours, minutes, seconds] = self.1.units;
         if d > 0 {
-            write!(f, "{d} d {h} h {m} min")
+            write!(f, "{d} {days} {h} {hours} {m} {minutes}")
         } else if h > 0 {
-            write!(f, "{h} h {m} min")
+            write!(f, "{h} {hours} {m} {minutes}")
         } else if m > 0 {
-            write!(f, "{m} min")
+            write!(f, "{m} {minutes}")
         } else {
-            write!(f, "{s} s")
+            write!(f, "{s} {seconds}")
         }
+    }
+}
+
+/// A time of day, `07:05`.
+struct Hm(u8, u8);
+
+impl core::fmt::Display for Hm {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{:02}:{:02}", self.0, self.1)
     }
 }
 
@@ -132,28 +141,31 @@ pub enum FormError {
     BrokerPassword,
 }
 
+/// A field's label, in a language.
+pub type Label = fn(&Lang) -> &'static str;
+
 /// The keys of the pages' forms that take a typed or chosen value, with
 /// the label each has on its page: what a refused form names its bad
 /// field by. The page writes the label, never the query's own text.
-pub const FIELDS: [(&str, &str); 18] = [
-    ("alarm", "Alarm time"),
-    ("days", "Alarm days"),
-    ("melody", "Alarm sound"),
-    ("color", "Colour"),
-    ("brightness", "Brightness"),
-    ("tz", "Timezone"),
-    ("temp_show", "Temperature on the panel"),
-    ("temp_offset", "Thermometer offset"),
-    ("hostname", "Hostname"),
-    ("tx_power", "Wi-Fi transmit power"),
-    ("output", "Sound output"),
-    ("beep_volume", "Beeps volume on amplifier"),
-    ("mqtt_host", "Host"),
-    ("mqtt_port", "Port"),
-    ("mqtt_user", "User"),
-    ("mqtt_password", "Password"),
-    ("ssid", "Network name"),
-    ("password", "Password"),
+pub const FIELDS: [(&str, Label); 18] = [
+    ("alarm", |t| t.alarm_time),
+    ("days", |t| t.alarm_days),
+    ("melody", |t| t.alarm_sound),
+    ("color", |t| t.colour),
+    ("brightness", |t| t.brightness),
+    ("tz", |t| t.timezone),
+    ("temp_show", |t| t.temp_on_panel),
+    ("temp_offset", |t| t.temp_offset),
+    ("hostname", |t| t.hostname),
+    ("tx_power", |t| t.tx_power),
+    ("output", |t| t.sound_output),
+    ("beep_volume", |t| t.beep_volume),
+    ("mqtt_host", |t| t.host),
+    ("mqtt_port", |t| t.port),
+    ("mqtt_user", |t| t.user),
+    ("mqtt_password", |t| t.password),
+    ("ssid", |t| t.network_name),
+    ("password", |t| t.password),
 ];
 
 /// The key of `FIELDS` equal to `key`, as a `'static` string a redirect
@@ -173,19 +185,20 @@ pub enum Note {
 }
 
 /// The notice of a station page, under the line of links.
-fn write_note(out: &mut impl core::fmt::Write, note: Note) -> core::fmt::Result {
-    match note {
-        Note::None => Ok(()),
-        Note::Saved => out.write_str("<p class=c><b>Saved.</b></p>"),
+fn write_note(out: &mut impl core::fmt::Write, t: &Lang, note: Note) -> core::fmt::Result {
+    let refused = match note {
+        Note::None => return Ok(()),
+        Note::Saved => return write!(out, "<p class=c><b>{}</b></p>", t.saved),
         Note::Refused(FormError::BadValue, Some(key)) => match FIELDS.iter().find(|(k, _)| *k == key) {
-            Some((_, label)) => write!(out, "<p class=err>Nothing was saved: bad value for <b>{label}</b>.</p>"),
-            None => out.write_str("<p class=err>Nothing was saved: a field had a bad value.</p>"),
+            Some((_, label)) => return write!(out, "<p class=err>{}</p>", t.bad_value_for.fill([&label(t)])),
+            None => t.bad_value,
         },
-        Note::Refused(FormError::BadValue, None) => out.write_str("<p class=err>Nothing was saved: a field had a bad value.</p>"),
-        Note::Refused(FormError::UnknownKey, _) => out.write_str("<p class=err>Nothing was saved: an unknown field was sent.</p>"),
-        Note::Refused(FormError::Forbidden, _) => out.write_str("<p class=err>Nothing was saved: the network is set with the token.</p>"),
-        Note::Refused(FormError::BrokerPassword, _) => out.write_str("<p class=err>Nothing was saved: a new broker needs its password typed again.</p>"),
-    }
+        Note::Refused(FormError::BadValue, None) => t.bad_value,
+        Note::Refused(FormError::UnknownKey, _) => t.unknown_field,
+        Note::Refused(FormError::Forbidden, _) => t.needs_token,
+        Note::Refused(FormError::BrokerPassword, _) => t.broker_password,
+    };
+    write!(out, "<p class=err>{refused}</p>")
 }
 
 /// Which guarded keys a request may set. The network keys need the
@@ -234,16 +247,20 @@ pub struct HtmlStr<'a>(pub &'a str);
 
 impl core::fmt::Display for HtmlStr<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        for c in self.0.chars() {
-            match c {
-                '&' => f.write_str("&amp;")?,
-                '<' => f.write_str("&lt;")?,
-                '>' => f.write_str("&gt;")?,
-                '"' => f.write_str("&quot;")?,
-                c => f.write_char(c)?,
-            }
+        // The four are ASCII, so the string is cut at those bytes and
+        // written a run at a time, not a character.
+        let mut rest = self.0;
+        while let Some(at) = rest.bytes().position(|b| matches!(b, b'&' | b'<' | b'>' | b'"')) {
+            f.write_str(&rest[..at])?;
+            f.write_str(match rest.as_bytes()[at] {
+                b'&' => "&amp;",
+                b'<' => "&lt;",
+                b'>' => "&gt;",
+                _ => "&quot;",
+            })?;
+            rest = &rest[at + 1..];
         }
-        Ok(())
+        f.write_str(rest)
     }
 }
 
@@ -612,13 +629,15 @@ impl<T: core::fmt::Display> core::fmt::Display for OrNull<T> {
 /// it from the browser's own zone through `/tz.js` (`src/tz.js`), which
 /// then says which zone that was in the `<small>` after it. `TZ_SCRIPT`
 /// loads the script after the form, so the three elements exist.
-fn write_tz_field(out: &mut impl core::fmt::Write, s: &Settings) -> core::fmt::Result {
+fn write_tz_field(out: &mut impl core::fmt::Write, t: &Lang, s: &Settings) -> core::fmt::Result {
     write!(
         out,
-        "<label>Timezone, POSIX rule or UTC±N <input type=text name=tz id=z maxlength={} value=\"{}\"></label>\
-<button type=button id=b>Use this browser's zone</button> <small id=zn></small>",
+        "<label>{} <input type=text name=tz id=z maxlength={} value=\"{}\"></label>\
+<button type=button id=b>{}</button> <small id=zn></small>",
+        t.timezone_field,
         TZ_MAX,
-        HtmlStr(s.tz.as_str())
+        HtmlStr(s.tz.as_str()),
+        t.browser_zone,
     )
 }
 
@@ -710,86 +729,99 @@ pub fn write_json(out: &mut impl core::fmt::Write, s: &Settings, st: &Status) ->
 /// network and its signal, the broker, the room, the local time, then
 /// uptime and self-heals. `ssid` is the stored network, the only one the station
 /// joins.
-fn write_status(out: &mut impl core::fmt::Write, s: &Settings, st: &Status) -> core::fmt::Result {
-    write_firmware_line(out, st, false)?;
-    write_wifi_line(out, s.wifi.ssid.as_str(), st)?;
-    write_mqtt_line(out, s, st)?;
-    write_room_line(out, st)?;
-    write_local_line(out, s, st)?;
-    write!(out, "<p><small>Up {}. Self-heal resets since power-up: {}", Span(st.uptime_secs as i64), st.heals)?;
+fn write_status(out: &mut impl core::fmt::Write, t: &Lang, s: &Settings, st: &Status) -> core::fmt::Result {
+    write_firmware_line(out, t, st, false)?;
+    write_wifi_line(out, t, s.wifi.ssid.as_str(), st)?;
+    write_mqtt_line(out, t, s, st)?;
+    write_room_line(out, t, st)?;
+    write_local_line(out, t, s, st)?;
+    write!(out, "<p><small>{}", t.up.fill([&Span(st.uptime_secs as i64, t), &st.heals]))?;
     if let Some(h) = st.last_heal {
-        write!(out, ", last {} {:02}:{:02}", WEEKDAY_LABELS[h.weekday as usize % 7], h.hour, h.minute)?;
+        write!(out, "{}", t.last_heal.fill([&t.weekdays[h.weekday as usize % 7], &Hm(h.hour, h.minute)]))?;
         if let Some(ago) = h.ago_secs {
-            write!(out, " ({} ago)", Span(ago))?;
+            write!(out, "{}", t.ago.fill([&Span(ago, t)]))?;
         }
     }
     out.write_str(".</small></p>")
 }
 
 /// The network and the signal from its last beacon, or why not.
-fn write_wifi_line(out: &mut impl core::fmt::Write, ssid: &str, st: &Status) -> core::fmt::Result {
+fn write_wifi_line(out: &mut impl core::fmt::Write, t: &Lang, ssid: &str, st: &Status) -> core::fmt::Result {
     if ssid.is_empty() {
-        return out.write_str("<p><small>Wi-Fi: no network stored.</small></p>");
+        return write!(out, "<p><small>{}</small></p>", t.wifi_none);
     }
     match st.rssi {
-        Some(rssi) => write!(out, "<p><small>Wi-Fi <b>{}</b>, {rssi} dBm.</small></p>", HtmlStr(ssid)),
-        None => write!(out, "<p><small>Wi-Fi <b>{}</b>: not connected.</small></p>", HtmlStr(ssid)),
+        Some(rssi) => write!(out, "<p><small>{}</small></p>", t.wifi_on.fill([&HtmlStr(ssid), &rssi])),
+        None => write!(out, "<p><small>{}</small></p>", t.wifi_off.fill([&HtmlStr(ssid)])),
     }
 }
 
-/// The broker and whether the clock is on it, or why not.
-fn write_mqtt_line(out: &mut impl core::fmt::Write, s: &Settings, st: &Status) -> core::fmt::Result {
+/// The broker and whether the clock is on it, or why not. The last
+/// error is the session's own word for it (`mqtt`), in no language
+/// but that.
+fn write_mqtt_line(out: &mut impl core::fmt::Write, t: &Lang, s: &Settings, st: &Status) -> core::fmt::Result {
     if s.mqtt.is_none() {
-        return out.write_str("<p><small>MQTT off.</small></p>");
+        return write!(out, "<p><small>{}</small></p>", t.mqtt_off);
     }
-    write!(out, "<p><small>MQTT {} <b>{}:{}</b>", st.mqtt.name(), s.mqtt.host.as_str(), s.mqtt.port)?;
+    let state = match st.mqtt {
+        Link::Connecting { .. } => t.mqtt_states[0],
+        Link::Connected => t.mqtt_states[1],
+        // A broker in the settings and none in the session yet: the
+        // state by the name the JSON has for it.
+        Link::Off => st.mqtt.name(),
+    };
+    write!(out, "<p><small>{}", t.mqtt_line.fill([&state, &s.mqtt.host.as_str(), &s.mqtt.port]))?;
     if let Link::Connecting { last_error: Some(e) } = st.mqtt {
-        write!(out, ", last: {e}")?;
+        write!(out, "{}", t.mqtt_last.fill([&e]))?;
     }
     out.write_str(".</small></p>")
 }
 
 /// The sensors: the temperature in both units and the light index, or
 /// why not. Nothing is shown before the first reading.
-fn write_room_line(out: &mut impl core::fmt::Write, st: &Status) -> core::fmt::Result {
+fn write_room_line(out: &mut impl core::fmt::Write, t: &Lang, st: &Status) -> core::fmt::Result {
     let Some(light) = st.light else { return Ok(()) };
     match st.temp_dc {
-        Some(dc) => write!(out, "<p><small>Room {} °C ({} °F), light {light} %.</small></p>", Tenths(dc), Tenths(fahrenheit_tenths(dc))),
-        None => write!(out, "<p><small>Room: no thermometer, light {light} %.</small></p>"),
+        Some(dc) => write!(out, "<p><small>{}</small></p>", t.room.fill([&Tenths(dc), &Tenths(fahrenheit_tenths(dc)), &light])),
+        None => write!(out, "<p><small>{}</small></p>", t.room_no_thermometer.fill([&light])),
+    }
+}
+
+/// An offset from UTC, `-08:00`.
+struct Offset(i32);
+
+impl core::fmt::Display for Offset {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let (sign, abs) = if self.0 < 0 { ('-', -self.0) } else { ('+', self.0) };
+        write!(f, "{sign}{:02}:{:02}", abs / 3600, abs % 3600 / 60)
     }
 }
 
 /// The local time under the rule, with the zone's name and the offset in
 /// force, for checking a rule: `Local time Fri 14:32 PST, UTC-08:00.`
-fn write_local_line(out: &mut impl core::fmt::Write, s: &Settings, st: &Status) -> core::fmt::Result {
+fn write_local_line(out: &mut impl core::fmt::Write, t: &Lang, s: &Settings, st: &Status) -> core::fmt::Result {
     let Some(l) = st.local else {
-        return out.write_str("<p><small>Local time: not synced yet.</small></p>");
+        return write!(out, "<p><small>{}</small></p>", t.local_unsynced);
     };
     let rule = tz::parse(s.tz.as_str()).unwrap_or(tz::UTC);
     let name = match rule.dst {
         Some(d) if l.dst => d.zone.name,
         _ => rule.std.name,
     };
-    let (sign, abs) = if l.offset_secs < 0 { ('-', -l.offset_secs) } else { ('+', l.offset_secs) };
     write!(
         out,
-        "<p><small>Local time {} {:02}:{:02} {}, UTC{sign}{:02}:{:02}{}.</small></p>",
-        WEEKDAY_LABELS[l.weekday as usize % 7],
-        l.hour,
-        l.minute,
-        HtmlStr(name),
-        abs / 3600,
-        abs % 3600 / 60,
-        if l.dst { ", daylight time" } else { "" }
+        "<p><small>{}{}.</small></p>",
+        t.local_time.fill([&t.weekdays[l.weekday as usize % 7], &Hm(l.hour, l.minute), &HtmlStr(name), &Offset(l.offset_secs)]),
+        if l.dst { t.daylight } else { "" }
     )
 }
 
 /// The firmware and its slot; `link` adds the way to the system page,
 /// for the setup form, which has no line of links.
-fn write_firmware_line(out: &mut impl core::fmt::Write, st: &Status, link: bool) -> core::fmt::Result {
-    write!(out, "<p><small>Firmware {} in {}.", st.version, st.slot)?;
+fn write_firmware_line(out: &mut impl core::fmt::Write, t: &Lang, st: &Status, link: bool) -> core::fmt::Result {
+    write!(out, "<p><small>{}", t.firmware.fill([&st.version, &st.slot]))?;
     if link {
-        out.write_str(" <a href=/system>Update</a>.")?;
+        write!(out, " <a href=/system>{}</a>.", t.update)?;
     }
     out.write_str("</small></p>")
 }
@@ -839,40 +871,31 @@ impl Page {
         }
     }
 
-    /// The page's name in full, for the title: tabs and the history
-    /// tell the pages apart by it.
-    const fn title(self) -> &'static str {
-        match self {
-            Page::Clock => "Clock",
-            Page::Settings => "Settings",
-            Page::HomeAssistant => "Home Assistant",
-            Page::Clips => "Clips",
-            Page::System => "System",
-        }
-    }
-
-    /// The page's name in the line of links.
-    const fn label(self) -> &'static str {
-        match self {
-            Page::Clock => "Clock",
-            Page::Settings => "General",
-            // Short: five names must fit one line of a phone.
-            Page::HomeAssistant => "HA",
-            Page::Clips => "Clips",
-            Page::System => "System",
-        }
+    /// Where the page is in `ALL`, and so in `Lang::titles` (its name
+    /// in full, for the title: tabs and the history tell the pages
+    /// apart by it) and `Lang::nav` (its name in the line of links).
+    const fn index(self) -> usize {
+        self as usize
     }
 }
+
+const _: () = {
+    let mut i = 0;
+    while i < Page::ALL.len() {
+        assert!(Page::ALL[i].index() == i);
+        i += 1;
+    }
+};
 
 /// What every page starts with: the head, the hostname and the page's
 /// name as title, the hostname as heading, the line of links with this page's own name in bold, and
 /// what became of the last post of its form (`Note`). On the access
 /// point (`ap`) `/` is the setup form and the two settings pages are
 /// not served, so the links are that form, the clips and the system page.
-fn write_top(out: &mut impl core::fmt::Write, hostname: &str, here: Page, ap: bool, note: Note) -> core::fmt::Result {
+fn write_top(out: &mut impl core::fmt::Write, t: &Lang, hostname: &str, here: Page, ap: bool, note: Note) -> core::fmt::Result {
     out.write_str(HEAD)?;
     // The hostname is letters, digits and dashes, so no escaping here.
-    let title = if ap && here == Page::Clock { "Setup" } else { here.title() };
+    let title = if ap && here == Page::Clock { t.setup } else { t.titles[here.index()] };
     write!(out, "<title>{hostname}: {title} - onebitdawn</title></head><body><h1>onebitdawn: {hostname}</h1><nav>")?;
     let mut first = true;
     for page in Page::ALL {
@@ -883,7 +906,7 @@ fn write_top(out: &mut impl core::fmt::Write, hostname: &str, here: Page, ap: bo
             out.write_str(" · ")?;
         }
         first = false;
-        let label = if ap && page == Page::Clock { "Setup" } else { page.label() };
+        let label = if ap && page == Page::Clock { t.setup } else { t.nav[page.index()] };
         if page == here {
             write!(out, "<b>{label}</b>")?;
         } else {
@@ -891,7 +914,7 @@ fn write_top(out: &mut impl core::fmt::Write, hostname: &str, here: Page, ap: bo
         }
     }
     out.write_str("</nav>")?;
-    write_note(out, note)
+    write_note(out, t, note)
 }
 
 /// A checkbox that is posted either way: a hidden `0` under the same
@@ -909,7 +932,14 @@ impl core::fmt::Display for Check {
 /// its own got no answer (`E`), then Save, centred, and under it the
 /// mark `UNSAVED_JS` shows, so the button does not move when it
 /// appears.
-const SAVE: &str = "<p class=err id=e role=alert hidden>The clock did not answer; try again.</p><p class=c><button>Save</button><br><b id=u hidden>Changes not saved yet.</b></p>";
+struct Save<'a>(&'a Lang);
+
+impl core::fmt::Display for Save<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let t = self.0;
+        write!(f, "<p class=err id=e role=alert hidden>{}</p><p class=c><button>{}</button><br><b id=u hidden>{}</b></p>", t.no_answer_retry, t.save, t.unsaved)
+    }
+}
 
 /// The script of a page with a settings form, without its tags: the
 /// unsaved-changes mark, shown while any named control of the first
@@ -964,52 +994,61 @@ f.addEventListener('input',function(e){if(e.target!=y){var k=0;C.forEach(functio
 /// a form; the page says so above them.
 pub fn write_page(
     out: &mut impl core::fmt::Write,
+    t: &Lang,
     s: &Settings,
     st: &Status,
     note: Note,
 ) -> core::fmt::Result {
-    write_top(out, s.hostname.as_str(), Page::Clock, false, note)?;
+    write_top(out, t, s.hostname.as_str(), Page::Clock, false, note)?;
     write!(
         out,
-        "<form method=post action=/><fieldset><legend>Alarm</legend>\
-<label>{} Alarm armed</label>\
-<label>Alarm time <input type=time name=alarm value={:02}:{:02}></label>\
-<div class=d>Alarm days{}</div>\
-<label>{} Skip the next alarm</label>{}{}\
-<label>Alarm sound <select name=melody id=m>",
+        "<form method=post action=/><fieldset><legend>{}</legend>\
+<label>{} {}</label>\
+<label>{} <input type=time name=alarm value={}></label>\
+<div class=d>{}{}</div>\
+<label>{} {}</label>{}{}\
+<label>{} <select name=melody id=m>",
+        t.alarm,
         Check("armed", s.alarm_armed),
-        s.alarm_hour,
-        s.alarm_minute,
-        DayChecks(s.alarm_days),
+        t.alarm_armed,
+        t.alarm_time,
+        Hm(s.alarm_hour, s.alarm_minute),
+        t.alarm_days,
+        DayChecks(s.alarm_days, t),
         Check("skip", s.skip_next),
-        NextAlarm(s, st.local),
-        ClipsPaused(st.clips_paused),
+        t.skip_next,
+        NextAlarm(s, st.local, t),
+        ClipsPaused(st.clips_paused, t),
+        t.alarm_sound,
     )?;
     for (i, m) in melody::all().enumerate() {
         write!(out, "<option value={}{}>{}</option>", m.name, if i == s.melody { " selected" } else { "" }, HtmlStr(m.label))?;
     }
     write!(
         out,
-        "<option value={}{}>Random tune</option></select></label>\
-<p style=display:flex;gap:1em><button formaction=/play id=p style=flex:1>Play</button><button formaction=/stop id=q style=flex:1>Stop</button></p></fieldset>\
-<fieldset><legend>Display</legend><label>Colour <select name=color>",
+        "<option value={}{}>{}</option></select></label>\
+<p style=display:flex;gap:1em><button formaction=/play id=p style=flex:1>{}</button><button formaction=/stop id=q style=flex:1>{}</button></p></fieldset>\
+<fieldset><legend>{}</legend><label>{} <select name=color>",
         melody::RANDOM_NAME,
-        if s.melody == melody::RANDOM { " selected" } else { "" }
+        if s.melody == melody::RANDOM { " selected" } else { "" },
+        t.random_tune,
+        t.play,
+        t.stop,
+        t.display,
+        t.colour,
     )?;
-    for (i, name) in PALETTE_NAMES.iter().enumerate() {
-        // The names are lowercase ASCII; the label has a capital.
-        let (initial, rest) = (name.as_bytes()[0].to_ascii_uppercase() as char, &name[1..]);
-        write!(out, "<option value={name}{}>{initial}{rest}</option>", if i == s.color { " selected" } else { "" })?;
+    for (i, (name, label)) in PALETTE_NAMES.iter().zip(t.colours).enumerate() {
+        write!(out, "<option value={name}{}>{label}</option>", if i == s.color { " selected" } else { "" })?;
     }
-    out.write_str("</select></label><label>Brightness <select name=brightness>")?;
+    write!(out, "</select></label><label>{} <select name=brightness>", t.brightness)?;
     for (i, pct) in BRIGHTNESS_STEPS.iter().enumerate() {
         write!(out, "<option value={pct}{}>{pct} %</option>", if i == s.brightness { " selected" } else { "" })?;
     }
-    write!(out, "</select></label></fieldset>{SAVE}</form><script>")?;
+    write!(out, "</select></label></fieldset>{}</form><script>", Save(t))?;
     out.write_str(UNSAVED_JS)?;
     out.write_str(CLOCK_JS)?;
     out.write_str("</script><div class=st>")?;
-    write_status(out, s, st)?;
+    write_status(out, t, s, st)?;
     out.write_str("</div></body></html>")
 }
 
@@ -1019,45 +1058,57 @@ pub fn write_page(
 /// the local time the rule gives, for checking it.
 pub fn write_settings_page(
     out: &mut impl core::fmt::Write,
+    t: &Lang,
     s: &Settings,
     st: &Status,
     note: Note,
 ) -> core::fmt::Result {
-    write_top(out, s.hostname.as_str(), Page::Settings, false, note)?;
-    out.write_str("<form method=post action=/settings><fieldset><legend>Time</legend>")?;
-    write_tz_field(out, s)?;
+    write_top(out, t, s.hostname.as_str(), Page::Settings, false, note)?;
+    write!(out, "<form method=post action=/settings><fieldset><legend>{}</legend>", t.time)?;
+    write_tz_field(out, t, s)?;
     write!(
         out,
-        "<label>{} 12 hour clock</label></fieldset>\
-<fieldset><legend>Temperature</legend>\
-<label>Temperature on the panel <select name=temp_show>{}</select></label>\
-<label>Thermometer offset, °C <input type=number name=temp_offset min=-{tlim} max={tlim} step=0.1 value={}></label></fieldset>\
-<fieldset><legend>Network</legend>\
-<label>Hostname, the clock's name on the network <input type=text name=hostname maxlength={hmax} pattern=\"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\" value=\"{}\"></label>\
+        "<label>{} {}</label></fieldset>\
+<fieldset><legend>{}</legend>\
+<label>{} <select name=temp_show>{}</select></label>\
+<label>{}, °C <input type=number name=temp_offset min=-{tlim} max={tlim} step=0.1 value={}></label></fieldset>\
+<fieldset><legend>{}</legend>\
+<label>{} <input type=text name=hostname maxlength={hmax} pattern=\"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\" value=\"{}\"></label>\
 {}\
-<p><small>Leave the power at {dflt} dBm unless this clock's antenna needs less: with too little the clock may not reach the network at all. \
-If that happens, hold both buttons for 10 s: the clock's own access point starts, and its page has this setting too.</small></p></fieldset>\
-<fieldset><legend>Sound</legend>\
-<label>Sound output <select name=output onchange=\"this.form.beep_volume.disabled=this.value=='buzzer'\">{}</select></label>\
-<p><small>Choose whichever is fitted in your clock.</small></p>\
-<label>Beeps volume on amplifier <select name=beep_volume{}>{}</select></label>\
-<p><small>How loud the note melodies and Trantor are on an amplifier, against the other clips.</small></p></fieldset>\
-{SAVE}</form><script>{UNSAVED_JS}</script>",
+<p><small>{}</small></p></fieldset>\
+<fieldset><legend>{}</legend>\
+<label>{} <select name=output onchange=\"this.form.beep_volume.disabled=this.value=='buzzer'\">{}</select></label>\
+<p><small>{}</small></p>\
+<label>{} <select name=beep_volume{}>{}</select></label>\
+<p><small>{}</small></p></fieldset>\
+{}</form><script>{UNSAVED_JS}</script>",
         Check("twelve_hour", s.twelve_hour),
-        TempShowOptions(s.temp_show),
+        t.twelve_hour,
+        t.temperature,
+        t.temp_on_panel,
+        Options(&TempShow::NAMES, &t.temp_show, s.temp_show.name()),
+        t.temp_offset,
         Tenths(s.temp_offset_dc),
+        t.network,
+        t.hostname_field,
         s.hostname.as_str(),
-        TxPowerField(s.tx_power_qdbm),
-        AudioOutOptions(s.output),
+        TxPowerField(s.tx_power_qdbm, t),
+        t.tx_power_note.fill([&TX_POWER_DEFAULT]),
+        t.sound,
+        t.sound_output,
+        Options(&AudioOut::NAMES, &t.outputs, s.output.name()),
+        t.output_note,
+        t.beep_volume,
         if s.output == AudioOut::Buzzer { " disabled" } else { "" },
-        BeepVolumeOptions(s.beep_volume),
-        dflt = TX_POWER_DEFAULT,
+        Options(&BeepVolume::NAMES, &t.beep_volumes, s.beep_volume.name()),
+        t.beep_note,
+        Save(t),
         tlim = Tenths(TEMP_OFFSET_LIMIT_DC),
         hmax = HOSTNAME_MAX,
     )?;
     write_tz_script(out, st)?;
     out.write_str("<div class=st>")?;
-    write_local_line(out, s, st)?;
+    write_local_line(out, t, s, st)?;
     out.write_str("</div></body></html>")
 }
 
@@ -1070,33 +1121,41 @@ If that happens, hold both buttons for 10 s: the clock's own access point starts
 /// then `connected` or the error), unless the form has unsaved changes.
 pub fn write_ha_page(
     out: &mut impl core::fmt::Write,
+    t: &Lang,
     s: &Settings,
     st: &Status,
     note: Note,
 ) -> core::fmt::Result {
-    write_top(out, s.hostname.as_str(), Page::HomeAssistant, false, note)?;
+    write_top(out, t, s.hostname.as_str(), Page::HomeAssistant, false, note)?;
     write!(
         out,
-        "<p>Enter your MQTT broker (MQTT 5) and the clock shows up in Home Assistant by itself.</p>\
-<form method=post action=/ha><fieldset><legend>MQTT broker</legend>\
-<label>Host, empty for none <input type=text name=mqtt_host maxlength={bmax} pattern=\"[A-Za-z0-9.-]*\" value=\"{}\"></label>\
-<label>Port <input type=number name=mqtt_port min=1 max=65535 value={}></label>\
-<label>User <input type=text name=mqtt_user maxlength={umax} autocomplete=off value=\"{}\"></label>\
-<label>Password ({}) <input type=password name=mqtt_password maxlength={pmax} autocomplete=new-password></label></fieldset>\
-{SAVE}</form><script>{UNSAVED_JS}\
+        "<p>{}</p>\
+<form method=post action=/ha><fieldset><legend>{}</legend>\
+<label>{} <input type=text name=mqtt_host maxlength={bmax} pattern=\"[A-Za-z0-9.-]*\" value=\"{}\"></label>\
+<label>{} <input type=number name=mqtt_port min=1 max=65535 value={}></label>\
+<label>{} <input type=text name=mqtt_user maxlength={umax} autocomplete=off value=\"{}\"></label>\
+<label>{} ({}) <input type=password name=mqtt_password maxlength={pmax} autocomplete=new-password></label></fieldset>\
+{}</form><script>{UNSAVED_JS}\
 var M='{}',c=24,i=setInterval(function(){{if(!c--)return clearInterval(i);fetch('/api',{{cache:'no-store'}}).then(function(r){{return r.json()}})\
 .then(function(j){{if(j.mqtt!=M&&u.hidden)location.replace('/ha')}})}},5000)</script>",
+        t.ha_intro,
+        t.mqtt_broker,
+        t.host_field,
         s.mqtt.host.as_str(),
+        t.port,
         s.mqtt.port,
+        t.user,
         HtmlStr(s.mqtt.user.as_str()),
-        if s.mqtt.password.0.is_empty() { "none is stored" } else { "one is stored; empty keeps it for the same host" },
+        t.password,
+        if s.mqtt.password.0.is_empty() { t.password_none } else { t.password_kept },
+        Save(t),
         st.mqtt.name(),
         bmax = BROKER_HOST_MAX,
         umax = BROKER_USER_MAX,
         pmax = BROKER_PASSWORD_MAX,
     )?;
     out.write_str("<div class=st>")?;
-    write_mqtt_line(out, s, st)?;
+    write_mqtt_line(out, t, s, st)?;
     out.write_str("</div></body></html>")
 }
 
@@ -1117,53 +1176,87 @@ var M='{}',c=24,i=setInterval(function(){{if(!c--)return clearInterval(i);fetch(
 /// next click asks for a new PIN with the file and the token still
 /// there; `back` polls `/api` until the clock answers again; `up`
 /// makes the Upload button send the chosen file as the raw body of a
-/// route, with `XMLHttpRequest` for the progress bar.
-const PIN_JS: &str = "<script>\
+/// route, with `XMLHttpRequest` for the progress bar. What it says is
+/// in the table `L` written before it (`PinPhrases`), and `F` puts
+/// values into a phrase of that table, as `text::Fill` does here.
+const PIN_JS: &str = "\
 var $=function(i){return document.getElementById(i)},t=$('t'),s=$('s'),q=$('q'),w=$('w'),f=$('f'),p=$('p'),k=$('k'),a=$('a'),\
 B=document.querySelectorAll('fieldset button'),G;\
+function F(s){var a=arguments;return s.replace(/\\{(\\d)\\}/g,function(_,i){return a[+i+1]})}\
 function dis(d){for(var b of B)b.disabled=d}\
 function say(m,e){s.textContent=m;s.className=e?'err':'';s.scrollIntoView({block:'center'})}\
 function at(b){b.parentNode.after(w)}\
 function ask(b,run){at(b);dis(1);say('');fetch('/pin',{method:'POST'}).then(function(r){return r.text().then(function(m){\
 if(!r.ok){say(m.trim()+'.',1);dis(0);return}G=run;t.value='';q.hidden=false;t.focus()})})\
-.catch(function(){say('The clock did not answer.',1);dis(0)})}\
+.catch(function(){say(L.na,1);dis(0)})}\
 q.onsubmit=function(e){e.preventDefault();q.hidden=true;G(t.value)};\
 $('x').onclick=function(){q.hidden=true;dis(0)};\
 function go(u,pin,ok){var x=new XMLHttpRequest();x.open('POST',u);x.setRequestHeader('Authorization','PIN '+pin);\
 x.onload=function(){var m=x.responseText.trim();if(x.status==200)ok(m);else{say(x.status+': '+m+'.',1);dis(0)}};\
-x.onerror=function(){say('Request failed: connection lost.',1);dis(0)};return x}\
+x.onerror=function(){say(L.lost,1);dis(0)};return x}\
 function poll(n){fetch('/api',{cache:'no-store'}).then(function(x){return x.json()})\
-.then(function(j){say('Back up: firmware '+j.version+' in '+j.slot+', clips: '+j.clips+'.');dis(0)})\
-.catch(function(){if(n>0)setTimeout(function(){poll(n-1)},2000);else{say('The clock has not come back; check it.',1);dis(0)}})}\
-function back(m){say(m+'. Waiting for the clock to come back.');setTimeout(function(){poll(20)},5000)}\
-function up(u){$('b').onclick=function(){if(!f.files[0]){at(this);say('Choose a file.',1);return}\
+.then(function(j){say(F(L.up,j.version,j.slot,j.clips));dis(0)})\
+.catch(function(){if(n>0)setTimeout(function(){poll(n-1)},2000);else{say(L.gone,1);dis(0)}})}\
+function back(m){say(F(L.wait,m));setTimeout(function(){poll(20)},5000)}\
+function up(u){$('b').onclick=function(){if(!f.files[0]){at(this);say(L.file,1);return}\
 ask(this,function(pin){var x=go(u,pin,back);\
 x.upload.onprogress=function(e){if(e.lengthComputable)p.value=e.loaded/e.total};\
-p.hidden=false;p.value=0;say('Uploading.');x.send(f.files[0])})}}";
+p.hidden=false;p.value=0;say(L.send);x.send(f.files[0])})}}";
 
 /// How such a script ends.
 const PIN_END: &str = "</script></body></html>";
+
+/// How it starts: the tag and the table of what the script says, a
+/// page's own phrases after those of `PIN_JS`.
+struct PinPhrases<'a>(&'a Lang, &'a [(&'a str, &'a str)]);
+
+impl core::fmt::Display for PinPhrases<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let t = self.0;
+        let shared = [("na", t.js_no_answer), ("lost", t.js_lost), ("up", t.js_back_up), ("gone", t.js_not_back), ("wait", t.js_waiting), ("file", t.js_choose), ("send", t.js_uploading)];
+        let mut all = [("", ""); 12];
+        let n = shared.len() + self.1.len();
+        all[..shared.len()].copy_from_slice(&shared);
+        all[shared.len()..n].copy_from_slice(self.1);
+        write!(f, "<script>{}", Js(&all[..n]))
+    }
+}
 
 /// The system page's own part of the script: the four actions. A token
 /// is held to its rule before a PIN is asked for. The access-point
 /// button is absent on the access point.
 const SYSTEM_JS: &str = "up('/ota');\
 $('c').onclick=function(){var v=k.value;\
-if(v&&!/^[!-~]{8,32}$/.test(v)){at(this);say('A token is 8 to 32 printable characters without spaces.',1);return}\
-if(!v&&!confirm('Clear the token? The scripts will be refused until one is set again.'))return;\
+if(v&&!/^[!-~]{8,32}$/.test(v)){at(this);say(L.rule,1);return}\
+if(!v&&!confirm(L.clear))return;\
 ask(this,function(pin){var x=go('/token',pin,function(m){say(m+'.');dis(0)});\
 x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');x.send('token='+encodeURIComponent(v))})};\
 $('r').onclick=function(){ask(this,function(pin){go('/reload',pin,back).send()})};\
-if(a)a.onclick=function(){if(!confirm('Leave the network? The clock becomes an access point until a network is saved there, or both buttons are held for ten seconds.'))return;\
-ask(this,function(pin){go('/ap',pin,function(m){say(m+'. Join the clock\\'s own network and open http://192.168.4.1/.')}).send()})};";
+if(a)a.onclick=function(){if(!confirm(L.leave))return;\
+ask(this,function(pin){go('/ap',pin,function(m){say(F(L.join,m))}).send()})};";
 
 /// The PIN's form and the status line under it, at the end of a page
 /// whose actions need the PIN; the script moves the two (`w`) under
 /// the button that was clicked. The form is hidden until a PIN has
 /// been issued; the browser holds the field to four digits.
-const PIN_FORM: &str = "<div id=w><form id=q hidden><label>PIN the clock is showing\
-<input type=text inputmode=numeric pattern=[0-9]{4} maxlength=4 required autocomplete=off id=t></label>\
-<p><button>OK</button> <button type=button id=x>Cancel</button></p></form><p id=s role=status></p></div>";
+struct PinForm<'a>(&'a Lang);
+
+impl core::fmt::Display for PinForm<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let t = self.0;
+        write!(
+            f,
+            "<div id=w><form id=q hidden><label>{}\
+<input type=text inputmode=numeric pattern=[0-9]{{4}} maxlength=4 required autocomplete=off id=t></label>\
+<p><button>{}</button> <button type=button id=x>{}</button></p></form><p id=s role=status></p></div>",
+            t.pin, t.ok, t.cancel
+        )
+    }
+}
+
+/// What a link that leaves the clock has for attributes.
+const RELEASES: &str = "href=https://github.com/anarsoul/onebitdawn/releases target=_blank rel=noopener";
+const PACK_MAKER: &str = "href=https://anarsoul.github.io/onebitdawn/pack/ target=_blank rel=noopener";
 
 /// The system page, `GET /system`: what needs someone who can see the
 /// clock. It has four actions, each the request a script makes with
@@ -1178,27 +1271,42 @@ const PIN_FORM: &str = "<div id=w><form id=q hidden><label>PIN the clock is show
 /// that leads there is left out.
 pub fn write_system_page(
     out: &mut impl core::fmt::Write,
+    t: &Lang,
     hostname: &str,
     st: &Status,
     token_set: bool,
 ) -> core::fmt::Result {
     let ap = st.mode == "ap";
-    write_top(out, hostname, Page::System, ap, Note::None)?;
-    out.write_str("<p>Each action here asks for a PIN, which the clock then shows on its panel.</p><fieldset><legend>Firmware update</legend>")?;
-    write_firmware_line(out, st, false)?;
+    write_top(out, t, hostname, Page::System, ap, Note::None)?;
+    write!(out, "<p>{}</p><fieldset><legend>{}</legend>", t.system_intro, t.firmware_update)?;
+    write_firmware_line(out, t, st, false)?;
     write!(
         out,
-        "<label>Image file (<code>onebitdawn-ota-*.bin</code> from the <a href=https://github.com/anarsoul/onebitdawn/releases target=_blank rel=noopener>releases</a>)<input type=file id=f></label>\
-<p><button id=b>Upload</button></p><progress id=p value=0 max=1 hidden></progress>\
-<p><small>Uploading asks for a PIN, which the clock then shows on its panel. The panel goes dark while the image is written. Do not unplug.</small></p></fieldset>\
-<fieldset><legend>API token</legend>\
-<label>New token, empty to clear ({})<input type=text maxlength={TOKEN_MAX} autocomplete=off id=k></label>\
-<p><button id=c>Set token</button></p></fieldset>\
-<fieldset><legend>Restart</legend><p style=display:flex;justify-content:space-between><button id=r>Reboot</button>{}</p></fieldset>",
-        if token_set { "one is set" } else { "none is set" },
-        if ap { "" } else { "<button id=a>Access point</button>" },
+        "<label>{}<input type=file id=f></label>\
+<p><button id=b>{}</button></p><progress id=p value=0 max=1 hidden></progress>\
+<p><small>{}</small></p></fieldset>\
+<fieldset><legend>{}</legend>\
+<label>{}<input type=text maxlength={TOKEN_MAX} autocomplete=off id=k></label>\
+<p><button id=c>{}</button></p></fieldset>\
+<fieldset><legend>{}</legend><p style=display:flex;justify-content:space-between><button id=r>{}</button>",
+        t.image_file.fill([&RELEASES]),
+        t.upload,
+        t.upload_note_firmware,
+        t.api_token,
+        t.new_token.fill([if token_set { &t.token_set } else { &t.token_none }]),
+        t.set_token,
+        t.restart,
+        t.reboot,
     )?;
-    out.write_str(PIN_FORM)?;
+    if !ap {
+        write!(out, "<button id=a>{}</button>", t.access_point)?;
+    }
+    write!(
+        out,
+        "</p></fieldset>{}{}",
+        PinForm(t),
+        PinPhrases(t, &[("rule", t.js_token_rule), ("clear", t.js_clear_token), ("leave", t.js_leave), ("join", t.js_join)])
+    )?;
     out.write_str(PIN_JS)?;
     out.write_str(SYSTEM_JS)?;
     out.write_str(PIN_END)
@@ -1210,31 +1318,28 @@ pub fn write_system_page(
 /// PIN, asked for at the click as the system page's upload has it. A clock whose partition
 /// table has no `clips` partition (`st.clips_room`) is told so, and
 /// has nothing to upload to: no field, no script, no PIN asked for.
-pub fn write_clips_page(out: &mut impl core::fmt::Write, hostname: &str, st: &Status) -> core::fmt::Result {
-    write_top(out, hostname, Page::Clips, st.mode == "ap", Note::None)?;
-    out.write_str("<fieldset><legend>Clip pack</legend><p>")?;
+pub fn write_clips_page(out: &mut impl core::fmt::Write, t: &Lang, hostname: &str, st: &Status) -> core::fmt::Result {
+    write_top(out, t, hostname, Page::Clips, st.mode == "ap", Note::None)?;
+    write!(out, "<fieldset><legend>{}</legend><p>", t.clip_pack)?;
     let kb = |bytes: u32| bytes.div_ceil(1024);
     match (melody::pack(), st.clips_room) {
         (Some(pack), room) => {
-            write!(out, "Pack in flash: {} clips, {} KB", pack.count(), kb(pack.len() as u32))?;
+            write!(out, "{}", t.pack_in_flash.fill([&pack.count(), &kb(pack.len() as u32)]))?;
             if let Some(room) = room {
-                write!(out, " of {}", kb(room))?;
+                write!(out, "{}", t.pack_of.fill([&kb(room)]))?;
             }
             out.write_str(".")?;
             if pack.skipped() != 0 {
-                write!(out, " It has {} more that this firmware does not play: update the firmware for them.", pack.skipped())?;
+                write!(out, "{}", t.pack_skipped.fill([&pack.skipped()]))?;
             }
         }
-        (None, Some(room)) => write!(out, "No pack in flash ({} KB for one): the clips are those built into the firmware.", kb(room))?,
-        (None, None) => out.write_str(
-            "This clock's partition table has no <code>clips</code> partition, so its clips are those built into the firmware. \
-A pack needs the clock flashed once over USB or from the web installer.",
-        )?,
+        (None, Some(room)) => write!(out, "{}", t.no_pack.fill([&kb(room)]))?,
+        (None, None) => out.write_str(t.no_partition)?,
     }
     out.write_str("</p><p>")?;
     let mut clips = melody::all().filter(|m| m.clip.is_some()).peekable();
     if clips.peek().is_none() {
-        out.write_str("No clips: the note melodies only.")?;
+        out.write_str(t.no_clips)?;
     }
     for (i, m) in clips.enumerate() {
         write!(out, "{}{}", if i == 0 { "" } else { " · " }, HtmlStr(m.label))?;
@@ -1243,13 +1348,19 @@ A pack needs the clock flashed once over USB or from the web installer.",
     if st.clips_room.is_none() {
         return out.write_str("</fieldset></body></html>");
     }
-    out.write_str(
-        "<label>Pack file (<code>onebitdawn-clips-*.bin</code> from the <a href=https://github.com/anarsoul/onebitdawn/releases target=_blank rel=noopener>releases</a>, or <a href=https://anarsoul.github.io/onebitdawn/pack/ target=_blank rel=noopener>make one</a>)<input type=file id=f></label>\
-<p><button id=b>Upload</button></p><progress id=p value=0 max=1 hidden></progress>\
-<p><b>A new pack replaces all the clips of the one in flash; it does not add to them.</b></p>\
-<p><small>Uploading asks for a PIN, which the clock then shows on its panel. The panel goes dark while the pack is written, and the clock restarts. Do not unplug.</small></p></fieldset>",
+    write!(
+        out,
+        "<label>{}<input type=file id=f></label>\
+<p><button id=b>{}</button></p><progress id=p value=0 max=1 hidden></progress>\
+<p><b>{}</b></p>\
+<p><small>{}</small></p></fieldset>{}{}",
+        t.pack_file.fill([&RELEASES, &PACK_MAKER]),
+        t.upload,
+        t.pack_replaces,
+        t.upload_note_pack,
+        PinForm(t),
+        PinPhrases(t, &[]),
     )?;
-    out.write_str(PIN_FORM)?;
     out.write_str(PIN_JS)?;
     out.write_str("up('/clips');")?;
     out.write_str(PIN_END)
@@ -1276,7 +1387,7 @@ impl core::fmt::Write for Counter {
 }
 
 /// One network of the setup page's list.
-fn write_network_option(out: &mut impl core::fmt::Write, n: &Network, stored: &str) -> core::fmt::Result {
+fn write_network_option(out: &mut impl core::fmt::Write, t: &Lang, n: &Network, stored: &str) -> core::fmt::Result {
     write!(
         out,
         "<option value=\"{}\"{}>{} ({} dBm{})</option>",
@@ -1284,7 +1395,7 @@ fn write_network_option(out: &mut impl core::fmt::Write, n: &Network, stored: &s
         if n.ssid.as_str() == stored { " selected" } else { "" },
         HtmlStr(n.ssid.as_str()),
         n.rssi,
-        if n.open { ", open" } else { "" },
+        if n.open { t.open } else { "" },
     )
 }
 
@@ -1302,65 +1413,72 @@ fn write_network_option(out: &mut impl core::fmt::Write, n: &Network, stored: &s
 /// can be typed.
 pub fn write_provision_page(
     out: &mut impl core::fmt::Write,
+    t: &Lang,
     s: &Settings,
     st: &Status,
     networks: &[Network],
     note: Note,
 ) -> core::fmt::Result {
     out.write_str(HEAD)?;
-    out.write_str("<title>onebitdawn setup</title></head><body><h1>onebitdawn setup</h1>")?;
+    write!(out, "<title>{0}</title></head><body><h1>{0}</h1>", t.setup_title)?;
     match note {
-        Note::None | Note::Saved => out.write_str("<p>The clock has no network to join, or was asked to wait for one. Give it yours and it restarts into it.</p>")?,
-        Note::Refused(FormError::BadValue, None) => out.write_str("<p class=err>Nothing was saved: no network was named, or a secured network was given no password.</p>")?,
-        Note::Refused(FormError::Forbidden | FormError::BrokerPassword, _) => out.write_str("<p class=err>Nothing was saved.</p>")?,
-        refused => write_note(out, refused)?,
+        Note::None | Note::Saved => write!(out, "<p>{}</p>", t.setup_intro)?,
+        Note::Refused(FormError::BadValue, None) => write!(out, "<p class=err>{}</p>", t.setup_no_network)?,
+        Note::Refused(FormError::Forbidden | FormError::BrokerPassword, _) => write!(out, "<p class=err>{}</p>", t.nothing_saved)?,
+        refused => write_note(out, t, refused)?,
     }
     let stored = s.wifi.ssid.as_str();
-    out.write_str("<form method=post action=/><label>Network <select name=ssid_pick id=n>")?;
+    write!(out, "<form method=post action=/><label>{} <select name=ssid_pick id=n>", t.network)?;
     let mut room = NETWORK_LIST_BUDGET;
     let mut shown = 0;
     let mut listed = false;
     for n in networks {
         let mut cost = Counter::default();
-        write_network_option(&mut cost, n, stored)?;
+        write_network_option(&mut cost, t, n, stored)?;
         if cost.0 > room {
             break;
         }
         room -= cost.0;
-        write_network_option(out, n, stored)?;
+        write_network_option(out, t, n, stored)?;
         shown += 1;
         listed |= n.ssid.as_str() == stored;
     }
     write!(
         out,
-        "<option value=\"\"{}>Other, typed below</option></select></label>\
-<label id=o>Other network name <input type=text name=ssid id=i maxlength={smax} value=\"{}\"></label>\
-<label>Password, {} <input type=password name=password id=k minlength={pmin} maxlength={pmax} autocomplete=off></label>\
-<label id=l hidden><input type=checkbox id=v> Show the password</label>",
+        "<option value=\"\"{}>{}</option></select></label>\
+<label id=o>{} <input type=text name=ssid id=i maxlength={smax} value=\"{}\"></label>\
+<label>{} <input type=password name=password id=k minlength={pmin} maxlength={pmax} autocomplete=off></label>\
+<label id=l hidden><input type=checkbox id=v> {}</label>",
         if listed { "" } else { " selected" },
+        t.other_typed,
+        t.other_name,
         HtmlStr(if listed { "" } else { stored }),
-        if stored.is_empty() { "empty for an open network" } else { "empty to keep the stored one" },
+        if stored.is_empty() { t.password_open } else { t.password_stored },
+        t.show_password,
         smax = SSID_MAX,
         pmin = PASSWORD_MIN,
         pmax = PASSWORD_MAX,
     )?;
-    write_tz_field(out, s)?;
+    write_tz_field(out, t, s)?;
     write!(
         out,
-        "<label>Hostname, the clock's name on the network <input type=text name=hostname maxlength={hmax} pattern=\"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\" value=\"{}\"></label>\
-{}<p><small>The power the clock joins the network with: {dflt} dBm unless its antenna needs less.</small></p>\
-<p class=c><button>Save and join</button> <button formaction=/scan formnovalidate id=r>Rescan</button></p></form>",
+        "<label>{} <input type=text name=hostname maxlength={hmax} pattern=\"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\" value=\"{}\"></label>\
+{}<p><small>{}</small></p>\
+<p class=c><button>{}</button> <button formaction=/scan formnovalidate id=r>{}</button></p></form>",
+        t.hostname_field,
         s.hostname.as_str(),
-        TxPowerField(s.tx_power_qdbm),
-        dflt = TX_POWER_DEFAULT,
+        TxPowerField(s.tx_power_qdbm, t),
+        t.tx_power_setup_note.fill([&TX_POWER_DEFAULT]),
+        t.save_join,
+        t.rescan,
         hmax = HOSTNAME_MAX,
     )?;
     write_tz_script(out, st)?;
     out.write_str("<div class=st>")?;
     if networks.is_empty() {
-        out.write_str("<p><small>No networks seen yet; rescan, or type the name.</small></p>")?;
+        write!(out, "<p><small>{}</small></p>", t.no_networks)?;
     } else if shown < networks.len() {
-        write!(out, "<p><small>{} more not shown; type the name.</small></p>", networks.len() - shown)?;
+        write!(out, "<p><small>{}</small></p>", t.more_not_shown.fill([&(networks.len() - shown)]))?;
     }
     // The typed-name field only when the list's choice is "Other":
     // disabled as well as hidden, since a hidden input is still posted.
@@ -1371,37 +1489,36 @@ pub fn write_provision_page(
     // pick kept if it is still listed. A refused form comes back by a
     // redirect, as a new page: what was in it, the password apart, is
     // kept in the tab's session storage at the submit and put back
-    // when the page says it was refused.
+    // when the page says it was refused. The button says what
+    // `L.scan` does while the scan runs, and what it said after.
+    write!(out, "<script>{}", Js(&[("scan", t.js_scanning)]))?;
     out.write_str(
-        "<script>var $=function(i){return document.getElementById(i)},n=$('n'),o=$('o'),i=$('i'),k=$('k'),v=$('v');\
+        "var $=function(i){return document.getElementById(i)},n=$('n'),o=$('o'),i=$('i'),k=$('k'),v=$('v');\
 function f(){o.hidden=i.disabled=n.value!=''}n.onchange=f;\
 try{var F=document.forms[0],S=sessionStorage,K=['ssid_pick','ssid','tz','hostname','tx_power'];\
 if(/[?&]error=/.test(location.search)){for(var x of K){var y=S.getItem(x);if(y!=null)F[x].value=y}if(n.selectedIndex<0)n.value=''}\
 F.onsubmit=function(){for(var x of K)S.setItem(x,F[x].value)}}catch(e){}f();\
 $('l').hidden=false;v.onchange=function(){k.type=v.checked?'text':'password'};\
-$('r').onclick=function(e){e.preventDefault();var b=this,p=n.value;b.disabled=true;b.textContent='Scanning…';\
+$('r').onclick=function(e){e.preventDefault();var b=this,p=n.value,t=b.textContent;b.disabled=true;b.textContent=L.scan;\
 fetch('/scan',{method:'POST'}).then(function(r){return r.text()}).then(function(h){\
 n.innerHTML=new DOMParser().parseFromString(h,'text/html').getElementById('n').innerHTML;\
-for(var o of n.options)if(o.value==p)n.value=p;f()}).catch(function(){}).then(function(){b.disabled=false;b.textContent='Rescan'})}</script>",
+for(var o of n.options)if(o.value==p)n.value=p;f()}).catch(function(){}).then(function(){b.disabled=false;b.textContent=t})}</script>",
     )?;
-    write_firmware_line(out, st, true)?;
+    write_firmware_line(out, t, st, true)?;
     out.write_str("</div></body></html>")
 }
 
 /// The answer to a provisioning save: the clock is about to restart
 /// into the named network.
-pub fn write_saved_page(out: &mut impl core::fmt::Write, s: &Settings) -> core::fmt::Result {
+pub fn write_saved_page(out: &mut impl core::fmt::Write, t: &Lang, s: &Settings) -> core::fmt::Result {
     out.write_str(HEAD)?;
     write!(
         out,
-        "<title>onebitdawn setup</title></head><body><h1>Saved</h1>\
-<p>The clock restarts now and joins <b>{}</b>. Join that network yourself and open \
-<a href=\"http://{}/\">http://{}/</a>, or the address the clock shows when both buttons are held.</p>\
-<p><small>If it does not appear within a minute the password was wrong: the panel stays blank, and holding both buttons for ten seconds brings this page back.</small></p>\
-</body></html>",
-        HtmlStr(s.wifi.ssid.as_str()),
-        s.hostname.as_str(),
-        s.hostname.as_str(),
+        "<title>{}</title></head><body><h1>{}</h1><p>{}</p><p><small>{}</small></p></body></html>",
+        t.setup_title,
+        t.saved_title,
+        t.saved_body.fill([&HtmlStr(s.wifi.ssid.as_str()), &s.hostname.as_str()]),
+        t.saved_note,
     )
 }
 
@@ -1413,11 +1530,11 @@ const TX_POWER_DEFAULT: &str = match tx_power_name(DEFAULT_TX_POWER_QDBM) {
 
 /// The transmit power select with its label, of the settings page and
 /// the setup form.
-struct TxPowerField(i8);
+struct TxPowerField<'a>(i8, &'a Lang);
 
-impl core::fmt::Display for TxPowerField {
+impl core::fmt::Display for TxPowerField<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("<label>Wi-Fi transmit power, dBm <select name=tx_power>")?;
+        write!(f, "<label>{}, dBm <select name=tx_power>", self.1.tx_power)?;
         for (name, qdbm) in TX_POWER_CHOICES {
             write!(f, "<option{}>{name}</option>", if *qdbm == self.0 { " selected" } else { "" })?;
         }
@@ -1425,37 +1542,15 @@ impl core::fmt::Display for TxPowerField {
     }
 }
 
-/// The `<option>`s of the temperature-on-the-panel select.
-struct TempShowOptions(TempShow);
+/// The `<option>`s of a select of a setting with names: the names
+/// (what is posted), the language's labels for them in the same order,
+/// and the name chosen now.
+struct Options<'a>(&'a [&'a str], &'a [&'a str], &'a str);
 
-impl core::fmt::Display for TempShowOptions {
+impl core::fmt::Display for Options<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        for (name, label) in TempShow::NAMES.iter().zip(TempShow::LABELS) {
-            write!(f, "<option value={name}{}>{label}</option>", if *name == self.0.name() { " selected" } else { "" })?;
-        }
-        Ok(())
-    }
-}
-
-/// The `<option>`s of the sound output select.
-struct AudioOutOptions(AudioOut);
-
-impl core::fmt::Display for AudioOutOptions {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        for (name, label) in AudioOut::NAMES.iter().zip(AudioOut::LABELS) {
-            write!(f, "<option value={name}{}>{label}</option>", if *name == self.0.name() { " selected" } else { "" })?;
-        }
-        Ok(())
-    }
-}
-
-/// The `<option>`s of the beeps' volume select.
-struct BeepVolumeOptions(BeepVolume);
-
-impl core::fmt::Display for BeepVolumeOptions {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        for (name, label) in BeepVolume::NAMES.iter().zip(BeepVolume::LABELS) {
-            write!(f, "<option value={name}{}>{label}</option>", if *name == self.0.name() { " selected" } else { "" })?;
+        for (name, label) in self.0.iter().zip(self.1) {
+            write!(f, "<option value={name}{}>{label}</option>", if *name == self.2 { " selected" } else { "" })?;
         }
         Ok(())
     }
@@ -1464,23 +1559,24 @@ impl core::fmt::Display for BeepVolumeOptions {
 /// The alarm's days as seven checkboxes, all named `days`: `apply`
 /// reads the repeats of one body as a union. Above them a select of
 /// the presets, which ticks the boxes and follows them.
-struct DayChecks(u8);
+struct DayChecks<'a>(u8, &'a Lang);
 
-impl core::fmt::Display for DayChecks {
+impl core::fmt::Display for DayChecks<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         // The presets, above the boxes: a select with no name, so it is
         // not posted, whose value is the mask it ticks; shown by the
         // script that makes it work (`CLOCK_JS`).
         f.write_str("<select id=y hidden>")?;
-        let presets = [(DAYS_ALL, "Every day"), (DAYS_WEEKDAYS, "Weekdays"), (DAYS_WEEKEND, "Weekend")];
-        for (mask, label) in presets {
-            write!(f, "<option value={mask}{}>{label}</option>", if self.0 == mask { " selected" } else { "" })?;
+        let t = self.1;
+        let presets = [DAYS_ALL, DAYS_WEEKDAYS, DAYS_WEEKEND];
+        for (mask, label) in presets.iter().zip(t.day_presets) {
+            write!(f, "<option value={mask}{}>{label}</option>", if self.0 == *mask { " selected" } else { "" })?;
         }
-        let custom = presets.iter().all(|(mask, _)| *mask != self.0);
-        write!(f, "<option value=\"\"{}>Custom</option></select><br>", if custom { " selected" } else { "" })?;
+        let custom = !presets.contains(&self.0);
+        write!(f, "<option value=\"\"{}>{}</option></select><br>", if custom { " selected" } else { "" }, t.custom)?;
         for (i, name) in DAY_NAMES.iter().enumerate() {
             let checked = if self.0 & (1 << i) != 0 { " checked" } else { "" };
-            write!(f, "<label><input type=checkbox name=days value={name}{checked}> {}</label>", WEEKDAY_LABELS[i])?;
+            write!(f, "<label><input type=checkbox name=days value={name}{checked}> {}</label>", t.weekdays[i])?;
         }
         Ok(())
     }
@@ -1512,14 +1608,15 @@ pub fn next_alarm(s: &Settings, now: &LocalNow) -> Option<(u8, Option<u8>)> {
 
 /// The line under the skip checkbox that says so; nothing before the
 /// time is known.
-struct NextAlarm<'a>(&'a Settings, Option<LocalNow>);
+struct NextAlarm<'a>(&'a Settings, Option<LocalNow>, &'a Lang);
 
 impl core::fmt::Display for NextAlarm<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let t = self.2;
         let Some((day, skipped)) = self.1.and_then(|now| next_alarm(self.0, &now)) else { return Ok(()) };
-        write!(f, "<p><small>Next alarm: {} {:02}:{:02}", WEEKDAY_LABELS[day as usize], self.0.alarm_hour, self.0.alarm_minute)?;
+        write!(f, "<p><small>{}", t.next_alarm.fill([&t.weekdays[day as usize], &Hm(self.0.alarm_hour, self.0.alarm_minute)]))?;
         if let Some(skipped) = skipped {
-            write!(f, " ({} skipped)", WEEKDAY_LABELS[skipped as usize])?;
+            write!(f, "{}", t.skipped.fill([&t.weekdays[skipped as usize]]))?;
         }
         f.write_str(".</small></p>")
     }
@@ -1528,12 +1625,12 @@ impl core::fmt::Display for NextAlarm<'_> {
 /// Why the alarm beeps where a clip was chosen: shown while the clips
 /// are not played (`Status::clips_paused`), whether or not an alarm is
 /// armed, since Play beeps as well.
-struct ClipsPaused(bool);
+struct ClipsPaused<'a>(bool, &'a Lang);
 
-impl core::fmt::Display for ClipsPaused {
+impl core::fmt::Display for ClipsPaused<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         if self.0 {
-            f.write_str("<p><small>Clips paused: one hung the player. Upload a pack or update the firmware to try again.</small></p>")?;
+            write!(f, "<p><small>{}</small></p>", self.1.clips_paused)?;
         }
         Ok(())
     }
@@ -1542,6 +1639,7 @@ impl core::fmt::Display for ClipsPaused {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::EN;
 
     fn status(heal: bool) -> Status {
         Status {
@@ -1990,11 +2088,11 @@ mod tests {
     /// The five pages as served, in `Page::ALL`'s order.
     fn pages(s: &Settings, st: &Status, note: Note) -> [String; 5] {
         let mut out = [String::new(), String::new(), String::new(), String::new(), String::new()];
-        write_page(&mut out[0], s, st, note).unwrap();
-        write_settings_page(&mut out[1], s, st, note).unwrap();
-        write_ha_page(&mut out[2], s, st, note).unwrap();
-        write_clips_page(&mut out[3], s.hostname.as_str(), st).unwrap();
-        write_system_page(&mut out[4], s.hostname.as_str(), st, true).unwrap();
+        write_page(&mut out[0], &EN, s, st, note).unwrap();
+        write_settings_page(&mut out[1], &EN, s, st, note).unwrap();
+        write_ha_page(&mut out[2], &EN, s, st, note).unwrap();
+        write_clips_page(&mut out[3], &EN, s.hostname.as_str(), st).unwrap();
+        write_system_page(&mut out[4], &EN, s.hostname.as_str(), st, true).unwrap();
         out
     }
 
@@ -2007,7 +2105,7 @@ mod tests {
         }
         let len = |n: &Note| {
             let mut out = String::new();
-            write_note(&mut out, *n).unwrap();
+            write_note(&mut out, &EN, *n).unwrap();
             out.len()
         };
         *notes.iter().max_by_key(|n| len(n)).unwrap()
@@ -2116,7 +2214,7 @@ mod tests {
         // Each list is the page's own fields.
         let out = pages(&Settings::DEFAULT, &status(true), Note::None);
         let mut provision = String::new();
-        write_provision_page(&mut provision, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
+        write_provision_page(&mut provision, &EN, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
         assert_eq!(names_of(&setup), field_names(&provision));
         assert_eq!(names_of(&clock), field_names(&out[0]));
         assert_eq!(names_of(&settings), field_names(&out[1]));
@@ -2160,7 +2258,7 @@ mod tests {
         let mut buf = [0u8; crate::http::RESPONSE_BUF];
         loop {
             let mut window = crate::http::Window::new(&mut buf, pieces.len());
-            write_page(&mut window, &s, &st, longest_note()).unwrap();
+            write_page(&mut window, &EN, &s, &st, longest_note()).unwrap();
             let (kept, total) = (window.kept(), window.total());
             pieces.extend_from_slice(&buf[..kept]);
             assert_eq!(total, full[0].len());
@@ -2219,7 +2317,7 @@ mod tests {
         assert_eq!(field("<script>"), None);
         let page = |note| {
             let mut out = String::new();
-            write_settings_page(&mut out, &Settings::DEFAULT, &status(true), note).unwrap();
+            write_settings_page(&mut out, &EN, &Settings::DEFAULT, &status(true), note).unwrap();
             out
         };
         assert!(page(Note::Refused(FormError::BadValue, Some("tz"))).contains("<p class=err>Nothing was saved: bad value for <b>Timezone</b>.</p>"));
@@ -2231,7 +2329,7 @@ mod tests {
         // what has none.
         let setup = |note| {
             let mut out = String::new();
-            write_provision_page(&mut out, &Settings::DEFAULT, &status(false), &[], note).unwrap();
+            write_provision_page(&mut out, &EN, &Settings::DEFAULT, &status(false), &[], note).unwrap();
             out
         };
         assert!(setup(Note::Refused(FormError::BadValue, Some("password"))).contains("bad value for <b>Password</b>"));
@@ -2251,7 +2349,7 @@ mod tests {
         let mut s = Settings::DEFAULT;
         s.alarm_days = 0b0010101;
         let mut out = String::new();
-        write_page(&mut out, &s, &status(true), Note::None).unwrap();
+        write_page(&mut out, &EN, &s, &status(true), Note::None).unwrap();
         assert_eq!(out.matches("<input type=checkbox name=days value=").count(), 7);
         assert!(out.contains("<div class=d>Alarm days<select id=y hidden><option value=127>Every day</option><option value=31>Weekdays</option><option value=96>Weekend</option><option value=\"\" selected>Custom</option></select><br>\
 <label><input type=checkbox name=days value=mon checked> Mon</label><label><input type=checkbox name=days value=tue> Tue</label>"), "{out}");
@@ -2259,7 +2357,7 @@ mod tests {
         assert!(out.contains("y.oninput=function(){if(y.value)C.forEach(function(c,i){c.checked=y.value>>i&1})}"));
         s.alarm_days = DAYS_WEEKDAYS;
         let mut preset = String::new();
-        write_page(&mut preset, &s, &status(true), Note::None).unwrap();
+        write_page(&mut preset, &EN, &s, &status(true), Note::None).unwrap();
         assert!(preset.contains("<option value=31 selected>Weekdays</option>") && !preset.contains("\" selected>Custom"));
         assert_eq!((DAYS_ALL, DAYS_WEEKDAYS, DAYS_WEEKEND), (127, 31, 96));
         s.alarm_days = 0b0010101;
@@ -2304,14 +2402,14 @@ mod tests {
         // On the page, under the skip box: `status` is Friday 14:32.
         let page = |s: &Settings, st: &Status| {
             let mut out = String::new();
-            write_page(&mut out, s, st, Note::None).unwrap();
+            write_page(&mut out, &EN, s, st, Note::None).unwrap();
             out
         };
         let st = status(true);
         let l = st.local.unwrap();
         s.alarm_days = DAYS_ALL;
         let today = (l.hour, l.minute) < (7, 30);
-        let day = WEEKDAY_LABELS[(l.weekday as usize + usize::from(!today)) % 7];
+        let day = EN.weekdays[(l.weekday as usize + usize::from(!today)) % 7];
         assert!(page(&s, &st).contains(&format!(" Skip the next alarm</label><p><small>Next alarm: {day} 07:30.</small></p>")), "{}", page(&s, &st));
         s.skip_next = true;
         assert!(page(&s, &st).contains(&format!("({day} skipped).</small></p>")));
@@ -2380,7 +2478,7 @@ mod tests {
         // The token is typed in the open: it is copied into scripts.
         assert!(out[4].contains("<input type=text maxlength=32 autocomplete=off id=k>") && out[4].contains("<p id=s role=status></p>"));
         let mut setup = String::new();
-        write_provision_page(&mut setup, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
+        write_provision_page(&mut setup, &EN, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
         assert!(setup.contains("<p class=c><button>Save and join</button> <button formaction=/scan formnovalidate id=r>Rescan</button></p></form>"));
         assert!(setup.contains("fetch('/scan',{method:'POST'})") && setup.contains("getElementById('n').innerHTML;for(var o of n.options)if(o.value==p)n.value=p;f()"));
         assert!(setup.ends_with("</small></p></div></body></html>") && !setup.contains("Scriptable"));
@@ -2439,7 +2537,7 @@ mod tests {
         let mut s = Settings::DEFAULT;
         s.alarm_armed = true;
         let mut out = String::new();
-        write_page(&mut out, &s, &status(true), Note::None).unwrap();
+        write_page(&mut out, &EN, &s, &status(true), Note::None).unwrap();
         assert!(out.contains("<input type=hidden name=armed value=0><input type=checkbox name=armed checked> Alarm armed"), "{out}");
         assert!(out.contains("<input type=hidden name=skip value=0><input type=checkbox name=skip> Skip the next alarm"), "{out}");
         s.twelve_hour = true;
@@ -2458,22 +2556,22 @@ mod tests {
         let out = pages(&Settings::DEFAULT, &status(true), Note::None);
         for (here, out) in Page::ALL.iter().zip(&out) {
             for page in Page::ALL {
-                let link = format!("<a href={}>{}</a>", page.path(), page.label());
+                let link = format!("<a href={}>{}</a>", page.path(), EN.nav[page.index()]);
                 assert_eq!(out.contains(&link), page != *here, "{here:?} to {page:?}");
             }
-            assert!(out.contains(&format!("<b>{}</b>", here.label())), "{here:?}");
+            assert!(out.contains(&format!("<b>{}</b>", EN.nav[here.index()])), "{here:?}");
             let host = Settings::DEFAULT.hostname.as_str();
             // The heading is the clock's; the title also says which page.
-            assert!(out.contains(&format!("<title>{host}: {} - onebitdawn</title>", here.title())) && out.contains(&format!("<h1>onebitdawn: {host}</h1>")), "{out}");
+            assert!(out.contains(&format!("<title>{host}: {} - onebitdawn</title>", EN.titles[here.index()])) && out.contains(&format!("<h1>onebitdawn: {host}</h1>")), "{out}");
         }
         let mut ap = status(false);
         ap.mode = "ap";
         let mut out = String::new();
-        write_system_page(&mut out, "clock", &ap, false).unwrap();
+        write_system_page(&mut out, &EN, "clock", &ap, false).unwrap();
         assert!(out.contains("<nav><a href=/>Setup</a> · <a href=/clips>Clips</a> · <b>System</b></nav>"), "{out}");
         assert!(!out.contains("id=a>") && out.contains("id=r>Reboot</button></p>"), "no way to the access point from it");
         let mut setup = String::new();
-        write_provision_page(&mut setup, &Settings::DEFAULT, &ap, &[], Note::None).unwrap();
+        write_provision_page(&mut setup, &EN, &Settings::DEFAULT, &ap, &[], Note::None).unwrap();
         assert!(setup.contains("<a href=/system>Update</a>"));
     }
 
@@ -2481,11 +2579,11 @@ mod tests {
     fn pages_load_the_zone_script_with_the_version() {
         let tag = "<script src=\"/tz.js?v=v0.1.0-123-gabcdef0-dirty-and-long\"></script>";
         let mut out = String::new();
-        write_settings_page(&mut out, &Settings::DEFAULT, &status(true), Note::None).unwrap();
+        write_settings_page(&mut out, &EN, &Settings::DEFAULT, &status(true), Note::None).unwrap();
         assert!(out.contains(tag) && out.contains("<input type=text name=tz id=z maxlength=48 value=\""), "{out}");
         assert!(out.find("</form>").unwrap() < out.find(tag).unwrap(), "the script comes after the form");
         let mut setup = String::new();
-        write_provision_page(&mut setup, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
+        write_provision_page(&mut setup, &EN, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
         assert!(setup.contains(tag) && setup.contains("id=b>Use this browser's zone</button>"), "{setup}");
         assert!(setup.find("</form>").unwrap() < setup.find(tag).unwrap());
     }
@@ -2515,7 +2613,7 @@ mod tests {
     #[test]
     fn system_page_has_the_four_actions() {
         let mut out = String::new();
-        write_system_page(&mut out, "clock", &status(true), true).unwrap();
+        write_system_page(&mut out, &EN, "clock", &status(true), true).unwrap();
         assert_eq!(out.matches("id=t>").count(), 1, "one PIN field");
         for route in ["up('/ota');", "go(u,pin,back)", "go('/token',pin,", "go('/reload',pin,", "go('/ap',pin,"] {
             assert!(out.contains(route), "{route}");
@@ -2543,7 +2641,7 @@ mod tests {
         // The page asks for its PIN by a post of its own: a `GET` issues none.
         assert!(out.contains("fetch('/pin',{method:'POST'})"));
         out.clear();
-        write_system_page(&mut out, "clock", &status(true), false).unwrap();
+        write_system_page(&mut out, &EN, "clock", &status(true), false).unwrap();
         assert!(out.contains("(none is set)"));
     }
 
@@ -2553,7 +2651,7 @@ mod tests {
     fn clips_page_says_where_the_clips_are() {
         let page = |st: &Status| {
             let mut out = String::new();
-            write_clips_page(&mut out, "clock", st).unwrap();
+            write_clips_page(&mut out, &EN, "clock", st).unwrap();
             out
         };
         let st = status(true);
@@ -2604,20 +2702,20 @@ mod tests {
         let mut s = Settings::DEFAULT;
         s.wifi.ssid = Text::new("home").unwrap();
         let mut out = String::new();
-        write_status(&mut out, &s, &st).unwrap();
+        write_status(&mut out, &EN, &s, &st).unwrap();
         assert!(out.contains("Wi-Fi <b>home</b>: not connected."), "{out}");
         assert!(out.contains("MQTT off."), "{out}");
         out.clear();
-        write_status(&mut out, &Settings::DEFAULT, &st).unwrap();
+        write_status(&mut out, &EN, &Settings::DEFAULT, &st).unwrap();
         assert!(out.contains("Wi-Fi: no network stored."), "{out}");
         // The broker line: connecting with the last error, then connected.
         s.mqtt.host = Text::new("10.1.1.5").unwrap();
         out.clear();
-        write_status(&mut out, &s, &st).unwrap();
+        write_status(&mut out, &EN, &s, &st).unwrap();
         assert!(out.contains("MQTT connecting <b>10.1.1.5:1883</b>, last: connection refused by the broker."), "{out}");
         st.mqtt = Link::Connected;
         out.clear();
-        write_status(&mut out, &s, &st).unwrap();
+        write_status(&mut out, &EN, &s, &st).unwrap();
         assert!(out.contains("MQTT connected <b>10.1.1.5:1883</b>."), "{out}");
     }
 
@@ -2634,13 +2732,13 @@ mod tests {
         let n = Network { ssid: Text::new(&format!("x{}", "\"".repeat(SSID_MAX - 1))).unwrap(), rssi: -100, open: true };
         let huge = [n; 100];
         let mut out = String::new();
-        write_provision_page(&mut out, &s, &status(false), &huge, Note::Refused(FormError::BadValue, None)).unwrap();
+        write_provision_page(&mut out, &EN, &s, &status(false), &huge, Note::Refused(FormError::BadValue, None)).unwrap();
         assert!(out.contains("<option value=\"\" selected>Other"), "the stored network is not listed, so Other is selected");
         let shown = out.matches("<option value=\"x").count();
         assert!(shown > 0 && shown < 100);
         assert!(out.contains(&format!("{} more not shown", 100 - shown)));
         let mut one = Counter::default();
-        write_network_option(&mut one, &n, s.wifi.ssid.as_str()).unwrap();
+        write_network_option(&mut one, &EN, &n, s.wifi.ssid.as_str()).unwrap();
         assert!(shown * one.0 <= NETWORK_LIST_BUDGET && (shown + 1) * one.0 > NETWORK_LIST_BUDGET, "the list stops at the budget");
         let fixed = out.len() - shown * one.0;
         println!("setup page without a list: {fixed} bytes; a hostile option is {} bytes", one.0);
@@ -2657,7 +2755,7 @@ mod tests {
             .chain(core::iter::once(Network { ssid: s.wifi.ssid, rssi: -99, open: false }))
             .collect();
         let mut out = String::new();
-        write_provision_page(&mut out, &s, &status(false), &hostile, Note::None).unwrap();
+        write_provision_page(&mut out, &EN, &s, &status(false), &hostile, Note::None).unwrap();
         println!("setup page, hostile: {} bytes", out.len());
         let shown = out.matches("<option value=\"0").count();
         assert!((1..12).contains(&shown), "{shown} shown");
@@ -2673,7 +2771,7 @@ mod tests {
     #[test]
     fn setup_page_keeps_every_field_but_the_password() {
         let mut page = String::new();
-        write_provision_page(&mut page, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
+        write_provision_page(&mut page, &EN, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
         let list = &page[page.find("K=[").unwrap() + 3..];
         let kept: Vec<&str> = list[..list.find(']').unwrap()].split(',').map(|k| k.trim_matches('\'')).collect();
         let fields: Vec<&str> = field_names(&page).into_iter().filter(|n| *n != "password").collect();
@@ -2691,7 +2789,7 @@ mod tests {
             .map(|i| Network { ssid: Text::new(&format!("{i:02}{}", "n".repeat(SSID_MAX - 2))).unwrap(), rssi: -100, open: i % 2 == 0 })
             .collect();
         let mut out = String::new();
-        write_provision_page(&mut out, &s, &status(false), &networks, Note::Refused(FormError::BadValue, None)).unwrap();
+        write_provision_page(&mut out, &EN, &s, &status(false), &networks, Note::Refused(FormError::BadValue, None)).unwrap();
         println!("setup page: {} bytes", out.len());
         assert_eq!(out.matches("<option value=\"").count(), 13, "twelve networks and Other");
         assert!(!out.contains("more not shown"));
@@ -2699,20 +2797,20 @@ mod tests {
         // The stored network, when listed, is selected and the field is empty.
         s.wifi.ssid = networks[3].ssid;
         let mut again = String::new();
-        write_provision_page(&mut again, &s, &status(false), &networks, Note::None).unwrap();
+        write_provision_page(&mut again, &EN, &s, &status(false), &networks, Note::None).unwrap();
         assert!(again.contains(&format!("<option value=\"{}\" selected>", networks[3].ssid.as_str())));
         assert!(again.contains("<option value=\"\">Other"));
         assert!(again.contains(&format!("name=ssid id=i maxlength={SSID_MAX} value=\"\"")));
         assert!(again.contains("Password, empty to keep the stored one"), "a network is stored");
         assert!(again.contains("o.hidden=i.disabled=n.value!=''"), "the typed field is disabled, not only hidden");
         let mut empty = String::new();
-        write_provision_page(&mut empty, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
+        write_provision_page(&mut empty, &EN, &Settings::DEFAULT, &status(false), &[], Note::None).unwrap();
         assert!(empty.contains("No networks seen yet"));
         assert!(empty.contains("Password, empty for an open network"), "nothing stored");
         assert!(out.contains(&format!("value=\"{}\"", "o".repeat(SSID_MAX))), "the unlisted stored network is typed in");
         let mut saved = String::new();
         s.wifi.ssid = Text::new("a<b").unwrap();
-        write_saved_page(&mut saved, &s).unwrap();
+        write_saved_page(&mut saved, &EN, &s).unwrap();
         assert!(saved.contains("<b>a&lt;b</b>"));
     }
 }

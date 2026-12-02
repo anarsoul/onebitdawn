@@ -195,6 +195,10 @@ must keep.
 - A form is a partial update, as `/api` is: only the keys sent change.
   A checkbox goes through `form::Check`.
 - The pages say nothing of `/api`; that is `MANUAL.md`'s.
+- No word a visitor reads is written in `form.rs`: it is a field of
+  `text::Lang`, a `Tpl` when values go into it, and never a phrase
+  put together of pieces or one that needs a plural's form. What a
+  page's script says goes into its table through `text::Js`.
 - One PIN is one action. Credentials are checked before a body is
   read, a body is parsed before the PIN is spent, and a refused upload
   reads the rest of the body before it answers.
@@ -220,7 +224,7 @@ must keep.
 ## Layout
 
 The pure modules live in `core/src/`. Those with no hardware half
-(`aip33628`, `config`, `form`, `melody`, `panel`, `tz`, `ui`) the
+(`aip33628`, `config`, `form`, `melody`, `panel`, `text`, `tz`, `ui`) the
 firmware re-exports from `src/lib.rs`, so firmware
 code says `crate::form`. Fourteen
 modules are split, the pure half in `core/src/` and the hardware half
@@ -244,6 +248,7 @@ test; `refs` is under those of its readers, `clip` and `sid`). The full account 
 | `core/src/ui.rs` | the mode state machine, alarm due and grace, the faces |
 | `core/src/settings.rs`, `src/settings.rs` | `Settings`, its tables and rules, the flash record; the one shared value, its `Watch` |
 | `core/src/form.rs` | key=value parsing, `apply`, the JSON, the five pages and their scripts |
+| `core/src/text.rs` | what the pages say, a `Lang` a language; `Tpl` and `Fill`, the scripts' table `Js` |
 | `core/src/auth.rs`, `src/auth.rs` | the rules of the API token and the panel PIN; the PIN there is and its signal to the panel |
 | `core/src/http.rs` | the head parser, the routes (`route`, `Route`), `admit`, `RESPONSE_BUF`, the `Window` a page is sent through |
 | `core/src/mqtt.rs` | topics, routes, `SET_KEYS`, the discovery payload |
@@ -548,7 +553,7 @@ release from that one on, with the newer one's data in flash:
   `is_valid`, `RECORD_VERSION` with the new field appended (never
   reordered: an older image reads a newer record by its prefix, so a
   rollback keeps the settings) and `from_record` still reading every
-  older version, `form::apply_one`, `write_json` and the page it belongs on (`write_page`, `write_settings_page` or `write_ha_page`; a checkbox through `form::Check`),
+  older version, `form::apply_one`, `write_json` and the page it belongs on (`write_page`, `write_settings_page` or `write_ha_page`; a checkbox through `form::Check`), its label and its choices' in `text::Lang` (and `form::FIELDS` for a typed or chosen one),
   the `PLAN.md` entry, and the `settings` and `form` tests (the record
   round trip, `apply_sets_every_key`, `each_page_has_its_own_fields`, the page sizes). A setting Home
   Assistant should see gets a component in `mqtt::write_discovery`

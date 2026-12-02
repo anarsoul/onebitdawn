@@ -6,7 +6,7 @@
 // The hardware-independent modules live in `onebitdawn-core`, tested on
 // the host; those with no half here are re-exported so the firmware
 // says `crate::form` as before.
-pub use onebitdawn_core::{aip33628, config, form, melody, panel, tz, ui};
+pub use onebitdawn_core::{aip33628, config, form, melody, panel, text, tz, ui};
 
 pub mod auth;
 pub mod buttons;

@@ -150,7 +150,7 @@ or one setting more.
 Owed: the user's decisions above, the header's layout, then all of
 it.
 
-### The pages in the browser's language — planned 2026-12-01; step 1 (a page sent in pieces) verified 2026-12-02 and in `HISTORY.md`
+### The pages in the browser's language — planned 2026-12-01; step 1 (a page sent in pieces) verified 2026-12-02 and in `HISTORY.md`; step 2 built 2026-12-02 and tried on test-clock
 
 The pages are English alone, their text literals in `form.rs`'s
 `write!` calls. A second language is three steps, each of use
@@ -180,14 +180,47 @@ free; a language is some 10 KB.
 **Step 1: a page is sent in pieces — done**, `HISTORY.md`'s "A
 page sent in pieces". A page has no limit of its own now.
 
-**Step 2: the text in one module, behaviour unchanged.**
-`core/src/text.rs`: a `Text` of `&'static str` fields, one `static`
-a language, English the only one yet. A phrase with values in it is
-a template (`{0}`, `{1}`) and a small writer that fills it, since a
-`write!` format must be a literal and the order of words differs. No
-phrase may need a plural form (`Span`'s short units, a count after a
-colon). The scripts' strings come from the same table. The pages
-must come out byte for byte as before.
+**Step 2: the text in one module — built.** `core/src/text.rs`:
+`Lang`, a `&'static str` a phrase, one `static` a language, `EN` the
+only one yet; every page writer takes a `&Lang`, which the
+listener's `Sheet` holds.
+
+- A phrase with values is a `Tpl<N>`, `{0}` on, filled by `Fill`
+  with the number of values checked by the compiler: a `write!`
+  format must be a literal and the order of words differs. A phrase
+  is whole: none is put together of pieces, and none may need a
+  plural's form.
+- A script's phrases are its table `L`, written before it (`Js`,
+  escaped for a script), and a template among them is filled by the
+  script's own `F`. So the three scripts that say something (the PIN
+  pages', the system page's, the setup form's) changed; nothing else
+  did: 522 pages (three settings, four statuses, every notice, a
+  full pack and none, the setup form with three lists) are byte for
+  byte those of the code before, their scripts apart.
+- The choices' labels came out of `settings` (`LABELS`), the colours
+  have labels of their own where the name was given a capital.
+- Left where they are: the tunes' titles (`melody`), the MQTT
+  session's last error, `tz.js`'s two errors, the plain-text answers.
+- 5.6 KB of flash, 120 bytes of the stack.
+- A render on the chip (test-clock, the first piece timed in the
+  listener, the least of six), before and after: the clock page 2.2
+  and 2.6 ms, settings 1.36 and 1.64, Home Assistant 0.82 and 0.95,
+  clips 1.03 and 1.44, system 0.64 and 1.15. A page is two or three
+  renders and takes 60 to 100 ms on the link, so nothing to see from
+  a browser. `Js` and `HtmlStr` write a run at a time: a character
+  at a time the system page's table of phrases alone was thirteen
+  times its render on the host.
+
+On test-clock (2026-12-02): the five pages those of the firmware
+before but for the scripts; in headless Chromium no page throws,
+the clips and system pages say their phrases (no file, the token's
+rule, both `confirm`s), a reboot with the PIN read off the serial
+log says it waits and then that the clock is back with the version
+filled in, and on the access point Rescan says it scans and is
+Rescan again with a new list.
+
+Owed of step 2: the user's look at the pages; an upload and a new
+token from the page (the scripts' paths not taken above).
 
 **Step 3: the language.** From the request's `Accept-Language`, the
 first tag whose language the clock has, else English: no setting, no
@@ -211,9 +244,8 @@ The user's decisions owed:
 - Whether a setting should override the browser. Proposed: not
   until somebody needs it.
 
-Owed: steps 2 and 3; `ARCHITECTURE.md` and
-`agents/modules.md` with the new module, `agents/behaviour.md` and
-`MANUAL.md` with step 3.
+Owed: step 2's checks, step 3; `agents/behaviour.md` and `MANUAL.md`
+with step 3.
 
 ## Three findings of a review of the pack maker (2026-11-27) — built on `next`, tried in headless Chromium
 

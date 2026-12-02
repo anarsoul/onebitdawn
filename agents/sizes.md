@@ -124,6 +124,7 @@ the `ota_0` slot; the CI and the release run it.
 | 2026-11-27 | 27.0 → 89.5 KB | on `next`: the scan's two buffers an image each (2847 bytes) where they were a lap (30 847), 56 000 bytes, and the tasks of one mode joined in `net::mode_task`, 8008 (27 616 → 91 624) |
 | 2026-11-27 | 89.5 → 87.5 KB | on `next`: the mDNS socket holds two whole datagrams, 2944 bytes, where it held 1024, and eight of them where it held four (91 624 → 89 640) |
 | 2026-11-27 | 87.5 KB | on `next`: the auto-vibrato's waveforms and rules; 198 bytes of flash, nothing of the stack or `.rwtext` |
+| 2026-12-02 | 102.1 → 102.0 KB | the pages' words in `text::Lang` (104 576 → 104 456); 5.6 KB of flash, the templates' writer and the values as `dyn Display` |
 | 2026-12-01 | 86.9 → 102.1 KB | `RESPONSE_BUF` from 8 KB to 2, a page sent in pieces; a listener's `Sheet` is 956 bytes of that back (89 032 → 104 576); 1.3 KB of flash |
 | 2026-11-28 | 87.5 KB | on `next`: a PT3 tune for two chips, 702 bytes of flash, nothing of the stack or `.rwtext` |
 | 2026-11-28 | 87.5 KB | on `next`: a PT3 tune's samples by runs, 76 bytes of `.rwtext` for the fill's choice of body (89 640 → 89 568); 2190 bytes of flash |

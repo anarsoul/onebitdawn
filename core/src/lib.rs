@@ -39,6 +39,7 @@ pub mod sensors;
 pub mod settings;
 pub mod shape;
 pub mod sid;
+pub mod text;
 pub mod tz;
 pub mod ui;
 pub mod watchdog;

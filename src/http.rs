@@ -52,6 +52,7 @@ use crate::buzzer;
 use crate::config::HTTP_PORT;
 use crate::form::{self, Allow, FormError, HealStamp, LocalNow, Note, Page, Status};
 use crate::settings::Settings;
+use crate::text::{self, Lang};
 use crate::net::{self, Mode, Networks};
 use crate::{auth, clock, display, heal, mqtt, ota, pack, sensors, settings, storage, watchdog};
 
@@ -198,6 +199,8 @@ struct Sheet {
     networks: Networks,
     /// The system page's: whether there is a token.
     token: bool,
+    /// The language the page is in.
+    lang: &'static Lang,
 }
 
 enum Kind {
@@ -213,19 +216,19 @@ impl Sheet {
             Kind::Setup => net::networks(),
             _ => Networks::new(),
         };
-        Sheet { kind, settings, status: status(), note, networks, token: auth::token_enabled() }
+        Sheet { kind, settings, status: status(), note, networks, token: auth::token_enabled(), lang: &text::EN }
     }
 
     fn write(&self, out: &mut Window<'_>) -> core::fmt::Result {
-        let (s, st) = (&self.settings, &self.status);
+        let (t, s, st) = (self.lang, &self.settings, &self.status);
         match self.kind {
-            Kind::Page(Page::Clock) => form::write_page(out, s, st, self.note),
-            Kind::Page(Page::Settings) => form::write_settings_page(out, s, st, self.note),
-            Kind::Page(Page::HomeAssistant) => form::write_ha_page(out, s, st, self.note),
-            Kind::Page(Page::System) => form::write_system_page(out, s.hostname.as_str(), st, self.token),
-            Kind::Page(Page::Clips) => form::write_clips_page(out, s.hostname.as_str(), st),
-            Kind::Setup => form::write_provision_page(out, s, st, &self.networks, self.note),
-            Kind::Saved => form::write_saved_page(out, s),
+            Kind::Page(Page::Clock) => form::write_page(out, t, s, st, self.note),
+            Kind::Page(Page::Settings) => form::write_settings_page(out, t, s, st, self.note),
+            Kind::Page(Page::HomeAssistant) => form::write_ha_page(out, t, s, st, self.note),
+            Kind::Page(Page::System) => form::write_system_page(out, t, s.hostname.as_str(), st, self.token),
+            Kind::Page(Page::Clips) => form::write_clips_page(out, t, s.hostname.as_str(), st),
+            Kind::Setup => form::write_provision_page(out, t, s, st, &self.networks, self.note),
+            Kind::Saved => form::write_saved_page(out, t, s),
         }
     }
 }

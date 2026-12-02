@@ -391,8 +391,6 @@ pub enum TempShow {
 impl TempShow {
     /// The form and API names, in record-byte order.
     pub const NAMES: [&str; 3] = ["off", "c", "f"];
-    /// The page's labels, in the same order.
-    pub const LABELS: [&str; 3] = ["Off", "Celsius", "Fahrenheit"];
     const ALL: [TempShow; 3] = [TempShow::Off, TempShow::Celsius, TempShow::Fahrenheit];
 
     pub fn from_byte(b: u8) -> Option<Self> {
@@ -434,8 +432,6 @@ pub enum AudioOut {
 impl AudioOut {
     /// The form and API names, in record-byte order.
     pub const NAMES: [&str; 3] = ["buzzer", "line", "split"];
-    /// The page's labels, in the same order.
-    pub const LABELS: [&str; 3] = ["Buzzer (GPIO5)", "Amplifier (GPIO20)", "Notes: buzzer, clips: amp"];
     pub const ALL: [AudioOut; 3] = [AudioOut::Buzzer, AudioOut::Line, AudioOut::Split];
 
     /// The pin a note melody's tones go out of.
@@ -483,8 +479,6 @@ pub enum BeepVolume {
 impl BeepVolume {
     /// The form and API names, in record-byte order.
     pub const NAMES: [&str; 4] = ["quietest", "quiet", "loud", "loudest"];
-    /// The page's labels, in the same order.
-    pub const LABELS: [&str; 4] = ["Quietest", "Quiet", "Loud", "Loudest"];
     pub const ALL: [BeepVolume; 4] = [BeepVolume::Quietest, BeepVolume::Quiet, BeepVolume::Loud, BeepVolume::Loudest];
     /// The square wave's amplitude at each, in hundredths of a
     /// module's full scale (`clip::line_level`). The loudest is the
