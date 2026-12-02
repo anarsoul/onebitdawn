@@ -93,7 +93,7 @@ gained: the behaviour rules under test); 4, the sound pins lent
 hear); 5, no statics in `core` (consistency alone). Their sections
 follow.
 
-### The HTTP routes as a table in `core` — priority 3 of the review's five, not built
+### The HTTP routes as a table in `core` — priority 3 of the review's five; built 2026-12-01, not on a clock
 
 `respond` in `src/http.rs` is one match of 250 lines: the mode is
 asked in five arms, `reads_body` is a list beside it, `/scan` is
@@ -101,17 +101,26 @@ taken out in the task because it waits. The behaviour rules (no
 `GET` changes anything, credentials before a body, a PIN an action)
 hold by reading, not by a test.
 
-`core::http` gets a `Route`, made from the method, the path and the
-mode, that says whether it reads a body, whether its body is a
-stream and what guards it (nothing, the token for some keys, the
-token or the PIN); `src/http.rs` matches on the `Route` and does the
-work. Host tests then hold the table to the rules: every `GET` route
-is one of those that only write a response, every guarded route is
-named as such, an unknown path on the access point is the portal's
-redirect. No change of behaviour; `.stack` and the image's size
-checked after.
+Built: `core::http::route` makes a `Route` from the method, the
+path and the mode, which says what it reads of a body (`takes`),
+what guards it (`guard`: nothing, the token for some keys, the token
+or the PIN) and whether it only writes a response (`reads_only`);
+`src/http.rs` matches on the `Route` and does the work. Host tests
+hold the table to the rules: every `GET` reads only, the five
+guarded routes are the guarded ones in both modes, an unknown path
+on the access point is the portal's redirect. The guard is the
+table's word, not yet the code's: each arm still makes its own call
+to `auth`. One change of behaviour: a `POST` with no
+`Content-Length` to `/settings` or `/ha` on the access point, which
+was a `411`, is the portal's redirect. 32 bytes of the main stack
+(89 168 → 89 136), 736 bytes of flash less. The `bench-hang`
+routes stay the firmware's.
 
-Owed: all of it.
+Owed: on a clock, a pass over the pages and the scripts: each page
+and its form, `/api` both ways, `/play` and `/stop`, the PIN and an
+action with it, `scripts/reload.sh`, `scripts/verify-csrf.sh`, an
+upload of the firmware and of a pack, and the setup form with a
+rescan on the access point.
 
 ### One reset at a time — priority 1 of the review's five; built 2026-12-01, not on a clock
 

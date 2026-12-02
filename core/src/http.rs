@@ -2,8 +2,11 @@
 // Copyright (c) 2026 Vasily Khoruzhick
 
 //! The part of the HTTP server that needs no socket: the request head
-//! parser and the response buffer's size, which the pages are checked
-//! against on the host.
+//! parser, the routes and what each takes and asks for, `admit`, and
+//! the response buffer's size, which the pages are checked against on
+//! the host.
+
+use crate::form::Page;
 
 /// The response buffer: the whole page plus headers must fit, and
 /// overflow is a 500, not a truncation. The worst-case pages are
@@ -37,6 +40,142 @@ pub const HEADERS_MAX: usize = 126;
 pub enum Method {
     Get,
     Post,
+}
+
+/// What a request is for: every route the server has, told from the
+/// method, the path and the mode by `route`, and what each takes and
+/// asks for. The firmware's `http` does the work of each; what the
+/// rules of the pages come to (a `GET` changes nothing, a guarded
+/// route is one of the five) is held here, by the tests.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Route {
+    /// `GET /` on the access point: the setup form.
+    Setup,
+    /// `GET` of a page: the three of the forms on the station alone,
+    /// `/clips` and `/system` in either mode.
+    Page(Page),
+    /// `GET /favicon.ico`.
+    Favicon,
+    /// `GET /tz.js`.
+    TzScript,
+    /// `GET /api`: the JSON.
+    Api,
+    /// `GET /update` and `/token`, the pages the system page replaced:
+    /// a redirect to it.
+    Moved,
+    /// `POST /` on the access point: the setup form's save.
+    SetupForm,
+    /// `POST` of a page's form, on the station.
+    Form(Page),
+    /// `POST /play`: a preview of the sound in the form.
+    Play,
+    /// `POST /stop`: the preview's end.
+    Stop,
+    /// `POST /pin`: a PIN on the panel.
+    Pin,
+    /// `POST /token`: a new API token.
+    Token,
+    /// `POST /api`: settings by key.
+    ApiSet,
+    /// `POST /ap`: a reset into the access point.
+    AccessPoint,
+    /// `POST /reload`: a reboot.
+    Reload,
+    /// `POST /scan` on the access point: look for networks again.
+    Scan,
+    /// `POST /ota`: a firmware image.
+    Firmware,
+    /// `POST /clips`: a clip pack.
+    ClipPack,
+    /// Anything else on the access point: the captive portal's
+    /// redirect to the setup form.
+    Portal,
+    /// Anything else on the station.
+    NotFound,
+}
+
+/// What a route takes of a request's body.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Takes {
+    /// Nothing: a body sent with it is read and ignored, and a `POST`
+    /// with no `Content-Length` is one with none.
+    Nothing,
+    /// A form, whole in the request buffer, within `BODY_MAX`; a
+    /// `POST` with no `Content-Length` is refused.
+    Form,
+    /// An upload, left on the socket and read as it is written.
+    Stream,
+}
+
+/// What a route asks of the request before it acts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Guard {
+    /// Nothing but `admit`.
+    Open,
+    /// The token for the keys only it may set, `form::Allow`'s; the
+    /// rest of the keys are open.
+    Keys,
+    /// The token or a PIN off the panel, checked before the body is
+    /// read and spent only once the body has parsed.
+    TokenOrPin,
+}
+
+impl Route {
+    pub const fn takes(self) -> Takes {
+        match self {
+            Route::SetupForm | Route::Form(_) | Route::Play | Route::Token | Route::ApiSet => Takes::Form,
+            Route::Firmware | Route::ClipPack => Takes::Stream,
+            _ => Takes::Nothing,
+        }
+    }
+
+    pub const fn guard(self) -> Guard {
+        match self {
+            Route::ApiSet => Guard::Keys,
+            Route::Token | Route::AccessPoint | Route::Reload | Route::Firmware | Route::ClipPack => Guard::TokenOrPin,
+            _ => Guard::Open,
+        }
+    }
+
+    /// Whether the route only writes a response: nothing of the clock
+    /// is other after it. Every route of a `GET` is such, since an
+    /// `<img>` on any site sends one.
+    pub const fn reads_only(self) -> bool {
+        matches!(
+            self,
+            Route::Setup | Route::Page(_) | Route::Favicon | Route::TzScript | Route::Api | Route::Moved | Route::Portal | Route::NotFound
+        )
+    }
+}
+
+/// The route of a request. `ap` is the access point's mode, where `/`
+/// is the setup form and the settings pages' paths, as any path the
+/// server does not know, go the captive portal's way.
+pub fn route(method: Method, path: &str, ap: bool) -> Route {
+    let form_page = || [Page::Clock, Page::Settings, Page::HomeAssistant].into_iter().find(|page| !ap && page.path() == path);
+    let unknown = if ap { Route::Portal } else { Route::NotFound };
+    match (method, path) {
+        (Method::Get, "/") if ap => Route::Setup,
+        (Method::Get, "/system") => Route::Page(Page::System),
+        (Method::Get, "/clips") => Route::Page(Page::Clips),
+        (Method::Get, "/favicon.ico") => Route::Favicon,
+        (Method::Get, "/tz.js") => Route::TzScript,
+        (Method::Get, "/api") => Route::Api,
+        (Method::Get, "/update" | "/token") => Route::Moved,
+        (Method::Get, _) => form_page().map_or(unknown, Route::Page),
+        (Method::Post, "/") if ap => Route::SetupForm,
+        (Method::Post, "/play") => Route::Play,
+        (Method::Post, "/stop") => Route::Stop,
+        (Method::Post, "/pin") => Route::Pin,
+        (Method::Post, "/token") => Route::Token,
+        (Method::Post, "/api") => Route::ApiSet,
+        (Method::Post, "/ap") => Route::AccessPoint,
+        (Method::Post, "/reload") => Route::Reload,
+        (Method::Post, "/scan") if ap => Route::Scan,
+        (Method::Post, "/ota") => Route::Firmware,
+        (Method::Post, "/clips") => Route::ClipPack,
+        (Method::Post, _) => form_page().map_or(unknown, Route::Form),
+    }
 }
 
 /// The request line, `Content-Length`, `Authorization`, `Host`,
@@ -192,6 +331,123 @@ pub fn admit(method: Method, host: Option<&str>, origin: Option<&str>, own: &Own
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every path the server knows, and some it does not.
+    const PATHS: [&str; 20] = [
+        "/", "/settings", "/ha", "/clips", "/system", "/favicon.ico", "/tz.js", "/api", "/update", "/token", "/play", "/stop",
+        "/pin", "/ap", "/reload", "/scan", "/ota", "/hotspot-detect.html", "/generate_204", "/settings/",
+    ];
+
+    #[test]
+    fn the_routes_of_the_station() {
+        use Method::{Get, Post};
+        let table = [
+            (Get, "/", Route::Page(Page::Clock)),
+            (Get, "/settings", Route::Page(Page::Settings)),
+            (Get, "/ha", Route::Page(Page::HomeAssistant)),
+            (Get, "/clips", Route::Page(Page::Clips)),
+            (Get, "/system", Route::Page(Page::System)),
+            (Get, "/favicon.ico", Route::Favicon),
+            (Get, "/tz.js", Route::TzScript),
+            (Get, "/api", Route::Api),
+            (Get, "/update", Route::Moved),
+            (Get, "/token", Route::Moved),
+            (Post, "/", Route::Form(Page::Clock)),
+            (Post, "/settings", Route::Form(Page::Settings)),
+            (Post, "/ha", Route::Form(Page::HomeAssistant)),
+            (Post, "/clips", Route::ClipPack),
+            (Post, "/ota", Route::Firmware),
+            (Post, "/play", Route::Play),
+            (Post, "/stop", Route::Stop),
+            (Post, "/pin", Route::Pin),
+            (Post, "/token", Route::Token),
+            (Post, "/api", Route::ApiSet),
+            (Post, "/ap", Route::AccessPoint),
+            (Post, "/reload", Route::Reload),
+            // The rescan is the access point's, and a command is no page.
+            (Post, "/scan", Route::NotFound),
+            (Post, "/system", Route::NotFound),
+            (Get, "/ota", Route::NotFound),
+            (Get, "/reload", Route::NotFound),
+            (Get, "/ap", Route::NotFound),
+            (Get, "/pin", Route::NotFound),
+            (Get, "/play", Route::NotFound),
+            (Get, "/settings/", Route::NotFound),
+        ];
+        for (method, path, want) in table {
+            assert_eq!(route(method, path, false), want, "{method:?} {path}");
+        }
+    }
+
+    #[test]
+    fn the_access_point_has_the_setup_form_and_the_portal() {
+        use Method::{Get, Post};
+        assert_eq!(route(Get, "/", true), Route::Setup);
+        assert_eq!(route(Post, "/", true), Route::SetupForm);
+        assert_eq!(route(Post, "/scan", true), Route::Scan);
+        // The settings pages are the station's, and a phone's probe is
+        // any path at all.
+        for path in ["/settings", "/ha", "/hotspot-detect.html", "/generate_204", "/scan"] {
+            assert_eq!(route(Get, path, true), Route::Portal, "{path}");
+        }
+        for path in ["/settings", "/ha", "/system", "/nothing"] {
+            assert_eq!(route(Post, path, true), Route::Portal, "{path}");
+        }
+        // What is not a settings page is the same in both modes.
+        for path in PATHS {
+            for method in [Get, Post] {
+                let (station, ap) = (route(method, path, false), route(method, path, true));
+                let moded = matches!(station, Route::Page(Page::Clock | Page::Settings | Page::HomeAssistant) | Route::Form(_) | Route::NotFound);
+                assert!(moded || station == ap, "{method:?} {path}: {station:?} on the station, {ap:?} on the access point");
+            }
+        }
+    }
+
+    #[test]
+    fn no_get_has_a_side_effect() {
+        for ap in [false, true] {
+            for path in PATHS {
+                let r = route(Method::Get, path, ap);
+                assert!(r.reads_only(), "GET {path} is {r:?}");
+                assert_eq!(r.takes(), Takes::Nothing, "GET {path}");
+                assert_eq!(r.guard(), Guard::Open, "GET {path}: nothing of a GET is worth a PIN");
+            }
+        }
+    }
+
+    #[test]
+    fn what_changes_the_clock_for_good_is_guarded() {
+        let mut guarded = 0;
+        for ap in [false, true] {
+            for path in PATHS {
+                let r = route(Method::Post, path, ap);
+                let must = matches!(r, Route::Token | Route::AccessPoint | Route::Reload | Route::Firmware | Route::ClipPack);
+                assert_eq!(r.guard() == Guard::TokenOrPin, must, "POST {path} is {r:?}");
+                guarded += usize::from(must);
+                // An upload is never open, and only an upload streams.
+                assert_eq!(r.takes() == Takes::Stream, matches!(r, Route::Firmware | Route::ClipPack), "POST {path}");
+                // The token's keys are `/api`'s alone: a page's form
+                // has `form::Allow::PAGE`, the setup form the access
+                // point's password.
+                assert_eq!(r.guard() == Guard::Keys, r == Route::ApiSet, "POST {path}");
+            }
+        }
+        assert_eq!(guarded, 10, "five routes, in both modes");
+    }
+
+    #[test]
+    fn a_post_with_no_length_is_refused_only_where_a_form_is_read() {
+        // `scripts/reload.sh` and its like send a bare `curl -X POST`.
+        for path in ["/reload", "/ap", "/pin", "/scan", "/stop"] {
+            for ap in [false, true] {
+                assert_eq!(route(Method::Post, path, ap).takes(), Takes::Nothing, "{path}");
+            }
+        }
+        for path in ["/", "/settings", "/ha", "/api", "/play", "/token"] {
+            assert_eq!(route(Method::Post, path, false).takes(), Takes::Form, "{path}");
+        }
+        assert_eq!(route(Method::Post, "/", true).takes(), Takes::Form);
+    }
 
     #[test]
     fn upload_head() {

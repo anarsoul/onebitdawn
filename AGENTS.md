@@ -179,7 +179,9 @@ must keep.
 
 - No `GET` has a side effect (an `<img>` on any site sends one). A
   route that changes anything is a `POST`, and every request goes
-  through `core::http::admit` before a route is looked at.
+  through `core::http::admit` before a route is acted on. A new route
+  is a `Route` of `core::http::route`, with what it takes and asks
+  for, and its line in that module's tests.
 - A password or the token is never read back: the JSON has
   `password_set`, `token_set`, `mqtt_password_set`.
 - `ssid` and `password` are taken on `/api` only with the `Bearer`
@@ -239,7 +241,7 @@ test; `refs` is under those of its readers, `clip` and `sid`). The full account 
 | `core/src/settings.rs` | `Settings`, its tables and rules, the `Watch`, the flash record |
 | `core/src/form.rs` | key=value parsing, `apply`, the JSON, the five pages and their scripts |
 | `core/src/auth.rs` | the API token and the panel PIN |
-| `core/src/http.rs` | the head parser, `admit`, `RESPONSE_BUF`, `PAGE_MAX` |
+| `core/src/http.rs` | the head parser, the routes (`route`, `Route`), `admit`, `RESPONSE_BUF`, `PAGE_MAX` |
 | `core/src/mqtt.rs` | topics, routes, `SET_KEYS`, the discovery payload |
 | `core/src/mdns.rs` | the mDNS responder's messages: `respond`, `announce` |
 | `core/src/net.rs` | the station's self-heal rule: `Health`, told what the probe saw |

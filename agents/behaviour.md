@@ -565,8 +565,8 @@ all, so a lookup of both ends at once.
 
 ## Cross-site requests
 
-Every request is held to `core::http::admit` before a route is looked
-at.
+Every request is held to `core::http::admit` before a route is acted
+on.
 
 - `Host` must be absent (no browser), the clock's own IPv4 address,
   or, on the station, the hostname bare or with `.lan` or `.local`

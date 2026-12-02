@@ -34,7 +34,7 @@ shape everything else:
 
 | crate | what it holds |
 | --- | --- |
-| `core/` (`onebitdawn-core`) | hardware-independent logic: the driver's wire format, panel map and font, UI state machine, settings and their flash record, form parser and HTML pages, HTTP head parser, auth rules, timezone rules, MQTT topics and discovery payload, the mDNS responder's messages, the station's self-heal rule, the watchdog's deadlines, the carry record's codec, the sound players (PCM, ADPCM, beeper, XM, SID, AY/PT3), sensor tables. Builds for the host; a module with logic ends with its tests |
+| `core/` (`onebitdawn-core`) | hardware-independent logic: the driver's wire format, panel map and font, UI state machine, settings and their flash record, form parser and HTML pages, HTTP head parser and routes, auth rules, timezone rules, MQTT topics and discovery payload, the mDNS responder's messages, the station's self-heal rule, the watchdog's deadlines, the carry record's codec, the sound players (PCM, ADPCM, beeper, XM, SID, AY/PT3), sensor tables. Builds for the host; a module with logic ends with its tests |
 | `tools/pack/` (`onebitdawn-pack`) | the pack maker, for the host and the browser and never the chip: the converters from modules, tunes and sound files to clips, and the pack writer, over `core`'s formats, parser and players. A command (`main.rs`) and, as WebAssembly, the page in `docs/pack/` (`web.rs`, `wasm.rs`) |
 | root (`onebitdawn`) | the tasks and drivers around it: `src/*.rs` and `src/bin/main.rs`. `src/lib.rs` re-exports the `core` modules that have no hardware half, and a split module's hardware half re-exports the pure types its callers need, so firmware code says `crate::…`; the players are reached through `core`'s `clip` |
 
@@ -206,8 +206,11 @@ executor.
   per listener that holds a whole page. Five pages: `/`, `/settings`
   and `/ha`, each a partial-update form, `/clips` and `/system`, and `/api` with the
   same keys as form-encoded in, JSON out. `form::apply` works on a copy
-  of the settings and commits all or nothing. Every request passes
-  `http::admit` before a route is looked at: a `Host` header,
+  of the settings and commits all or nothing. What a request is for
+  is `core`'s `http::route`, a `Route` that says what it reads of a
+  body and what it asks for, and the firmware does the work of each.
+  Every request passes
+  `http::admit` before a route is acted on: a `Host` header,
   if sent, must be the clock's address or its own name, and an
   `Origin` on a `POST` must be one of those, so another site's page cannot
   drive the clock through a browser on the LAN (cross-site posts, DNS

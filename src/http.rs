@@ -6,9 +6,13 @@
 //! mode and never touches the scan path, except that a firmware upload
 //! (`POST /ota`, streamed into `ota::install`) stops it for the write.
 //!
-//! Four pages, each with a line of links to the others: `/` (the
+//! What a request is for is `core`'s to say (`http::route`, with what
+//! each `Route` takes of a body and asks for, under test there); the
+//! work of each is `respond`'s here, an upload's `upload`'s.
+//!
+//! Five pages, each with a line of links to the others: `/` (the
 //! alarm, the display, the status), `/settings`, `/ha` (the MQTT
-//! broker) and `/system`. The first three are forms posted to their
+//! broker), `/clips` and `/system`. The first three are forms posted to their
 //! own path, each a partial update of the settings. `POST /api` takes
 //! every setting; the network (`ssid`, `password`) only with the token.
 //! `GET /system` serves the page that asks for a PIN (its script
@@ -42,7 +46,7 @@ use embassy_time::{Duration, with_timeout};
 use embedded_io_async::{Read, Write};
 use log::{info, warn};
 
-use onebitdawn_core::http::{BODY_MAX, HEADERS_MAX, Method, Own, PAGE_MAX, RESPONSE_BUF, Refused, admit, parse_head};
+use onebitdawn_core::http::{BODY_MAX, HEADERS_MAX, Method, Own, PAGE_MAX, RESPONSE_BUF, Refused, Route, Takes, admit, parse_head, route};
 
 use crate::buzzer;
 use crate::config::HTTP_PORT;
@@ -203,10 +207,12 @@ enum Body<'a> {
     Stream { first: &'a [u8], total: usize },
 }
 
-/// What was asked. `query` is what followed `?` in the target, without
+/// What was asked. `route` is what it is for, in the mode of this
+/// boot; `query` is what followed `?` in the target, without
 /// the `?`; `authorization`, `host` and `origin` are those headers'
 /// values, if sent.
 struct Request<'a> {
+    route: Route,
     method: Method,
     path: &'a str,
     query: &'a str,
@@ -227,16 +233,6 @@ enum NoRequest {
     Refuse(&'static str),
 }
 
-/// Whether a `POST` to `path` carries a body the server reads, so that a
-/// missing `Content-Length` is a request it cannot serve. The other
-/// posts (`/reload`, `/ap`, `/pin`, `/scan`, `/stop`) are commands with nothing
-/// to read, sent as a bare `curl -X POST` by the scripts, and a missing
-/// length there means none (found on the bench, 2026-11-08, when the
-/// first `411` rule refused `scripts/reload.sh`).
-fn reads_body(path: &str) -> bool {
-    matches!(path, "/" | "/settings" | "/ha" | "/api" | "/play" | "/token" | "/ota" | "/clips")
-}
-
 /// Read the head and the body. `Err` for anything that is not a request
 /// this server answers; see `NoRequest`.
 ///
@@ -244,7 +240,13 @@ fn reads_body(path: &str) -> bool {
 /// body is read (a firmware upload's body stays on the socket), so that
 /// its borrow of the buffer ends before the body is read into it, and
 /// once more afterwards, on the same bytes, for the request itself.
-async fn read_request<'a>(socket: &mut TcpSocket<'_>, buf: &'a mut [u8; REQUEST_BUF]) -> Result<Request<'a>, NoRequest> {
+///
+/// A `POST` with no `Content-Length` is refused only on a route that
+/// reads a form or an upload (`Route::takes`). The other posts are
+/// commands with nothing to read, sent as a bare `curl -X POST` by the
+/// scripts, and a missing length there means none (found on the bench,
+/// 2026-11-08, when the first `411` rule refused `scripts/reload.sh`).
+async fn read_request<'a>(socket: &mut TcpSocket<'_>, buf: &'a mut [u8; REQUEST_BUF], ap: bool) -> Result<Request<'a>, NoRequest> {
     fn close<E>(_: E) -> NoRequest {
         NoRequest::Close
     }
@@ -268,19 +270,20 @@ async fn read_request<'a>(socket: &mut TcpSocket<'_>, buf: &'a mut [u8; REQUEST_
         }
     };
 
-    let (upload, content_length) = {
+    let (route, content_length) = {
         let head = parse_head(core::str::from_utf8(&buf[..head_end]).map_err(|_| BAD)?).ok_or(BAD)?;
         if head.transfer_encoding {
             return Err(BAD);
         }
-        let content_length = match (head.method, head.content_length) {
-            (_, Some(n)) => n,
-            (Method::Get, None) => 0,
-            (Method::Post, None) if reads_body(head.path) => return Err(NoRequest::Refuse("411 Length Required")),
-            (Method::Post, None) => 0,
+        let route = route(head.method, head.path, ap);
+        let content_length = match head.content_length {
+            Some(n) => n,
+            None if route.takes() == Takes::Nothing => 0,
+            None => return Err(NoRequest::Refuse("411 Length Required")),
         };
-        (head.method == Method::Post && matches!(head.path, "/ota" | "/clips"), content_length)
+        (route, content_length)
     };
+    let upload = route.takes() == Takes::Stream;
     if !upload {
         if content_length > BODY_MAX || head_end + content_length > buf.len() {
             // The rest of the body is read before the answer, or the
@@ -305,6 +308,7 @@ async fn read_request<'a>(socket: &mut TcpSocket<'_>, buf: &'a mut [u8; REQUEST_
         Body::Inline(&rest[..content_length])
     };
     Ok(Request {
+        route,
         method: head.method,
         path: head.path,
         query: head.query,
@@ -468,11 +472,6 @@ enum Then {
     AccessPoint,
 }
 
-/// The page a settings form is served at and posted to, on the station.
-fn form_page(path: &str) -> Option<Page> {
-    [Page::Clock, Page::Settings, Page::HomeAssistant].into_iter().find(|page| page.path() == path)
-}
-
 /// `POST /reload` and `POST /ap`: a reset of the kind `then`, for the
 /// token or the PIN the system page's visitor read off the panel.
 fn restart(out: &mut Response, req: &Request<'_>, what: &str, then: Then) -> Result<Then, core::fmt::Error> {
@@ -494,23 +493,29 @@ fn restart(out: &mut Response, req: &Request<'_>, what: &str, then: Then) -> Res
 
 /// Build the response for one request with its body in hand.
 fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, core::fmt::Error> {
-    match (req.method, req.path) {
-        (Method::Get, "/") if net::mode() == Mode::AccessPoint => {
+    match req.route {
+        Route::Setup => {
             status_line(out, "200 OK", "text/html; charset=utf-8")?;
             form::write_provision_page(out, &settings::get(), &status(), &net::networks(), note_from_query(req.query))?;
         }
         // The settings pages are the station's: on the access point
         // their paths go the captive portal's way, to the setup form.
-        (Method::Get, path) if net::mode() != Mode::AccessPoint && form_page(path).is_some() => {
+        // The system page asks for a PIN, once, for whichever of its
+        // four actions, and the clips page for its upload; their
+        // scripts have the clock issue one, by `POST /pin`. Not this
+        // `GET`, which any site's `<img>` can send.
+        Route::Page(page) => {
             status_line(out, "200 OK", "text/html; charset=utf-8")?;
             let (s, st, note) = (settings::get(), status(), note_from_query(req.query));
-            match form_page(path) {
-                Some(Page::Settings) => form::write_settings_page(out, &s, &st, note)?,
-                Some(Page::HomeAssistant) => form::write_ha_page(out, &s, &st, note)?,
-                _ => form::write_page(out, &s, &st, note)?,
+            match page {
+                Page::Clock => form::write_page(out, &s, &st, note)?,
+                Page::Settings => form::write_settings_page(out, &s, &st, note)?,
+                Page::HomeAssistant => form::write_ha_page(out, &s, &st, note)?,
+                Page::System => form::write_system_page(out, s.hostname.as_str(), &st, auth::token_enabled())?,
+                Page::Clips => form::write_clips_page(out, s.hostname.as_str(), &st)?,
             }
         }
-        (Method::Post, "/") if net::mode() == Mode::AccessPoint => {
+        Route::SetupForm => {
             // The provisioning form: the network keys are allowed, since
             // the access point's own password is the gate here. A change
             // to anything is saved, and on the access point the persist
@@ -551,7 +556,7 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
                 }
             }
         }
-        (Method::Post, path) if net::mode() != Mode::AccessPoint && form_page(path).is_some() => {
+        Route::Form(page) => {
             // A page's form, a partial update: only the keys it sends
             // change, and a checkbox is sent either way. All or
             // nothing: the form is applied to a copy and committed only
@@ -570,9 +575,9 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
                     Note::Refused(e, key)
                 }
             };
-            redirect_to(out, form_page(path).unwrap_or(Page::Clock), note)?;
+            redirect_to(out, page, note)?;
         }
-        (Method::Post, "/play") => {
+        Route::Play => {
             // Preview the sound chosen in the form without saving anything:
             // the form is applied to a scratch copy and only its melody used,
             // so the page's broker rule need not hold (`Allow::ALL`).
@@ -584,43 +589,30 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
             buzzer::preview(trial.melody);
             redirect_home(out, Note::None)?;
         }
-        (Method::Post, "/stop") => {
+        Route::Stop => {
             // The page's Stop button: an end to a preview. A ringing
             // alarm is not its to end, nor `/play`'s to interrupt; the
             // buzzer ignores both. Whatever body came with it is ignored.
             buzzer::stop_preview();
             redirect_home(out, Note::None)?;
         }
-        (Method::Get, "/favicon.ico") => {
+        Route::Favicon => {
             // The two responses a browser may cache, this and the script
             // below: they only change with the firmware.
             out.write_str("HTTP/1.0 200 OK\r\nContent-Type: image/x-icon\r\nConnection: close\r\nCache-Control: max-age=86400\r\n\r\n")?;
             out.write_bytes(FAVICON)?;
         }
-        (Method::Get, "/tz.js") => {
+        Route::TzScript => {
             // The browser-zone script of both forms' timezone field.
             out.write_str("HTTP/1.0 200 OK\r\nContent-Type: text/javascript\r\nConnection: close\r\nCache-Control: max-age=86400\r\n\r\n")?;
             out.write_bytes(TZ_JS)?;
         }
-        (Method::Get, "/system") => {
-            // The page asks for a PIN, once, for whichever of its four
-            // actions; its script has the clock issue one, below. Not
-            // this `GET`, which any site's `<img>` can send.
-            status_line(out, "200 OK", "text/html; charset=utf-8")?;
-            form::write_system_page(out, settings::get().hostname.as_str(), &status(), auth::token_enabled())?;
-        }
-        (Method::Get, "/clips") => {
-            // The clip pack and its upload, with the PIN as the system
-            // page's: this `GET` issues none either.
-            status_line(out, "200 OK", "text/html; charset=utf-8")?;
-            form::write_clips_page(out, settings::get().hostname.as_str(), &status())?;
-        }
-        (Method::Get, "/update" | "/token") => {
+        Route::Moved => {
             // The pages the system page replaced: an older README, the
             // web installer's text and bookmarks name them.
             write!(out, "HTTP/1.0 302 Found\r\nLocation: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", Page::System.path())?;
         }
-        (Method::Post, "/pin") => {
+        Route::Pin => {
             // A PIN on the panel: for the system page, whose script
             // posts this as it loads, and for a script that reads the
             // serial log. The digits are never in the response.
@@ -635,7 +627,7 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
                 }
             }
         }
-        (Method::Post, "/token") => {
+        Route::Token => {
             // A new API token, with the PIN from the system page or the
             // current token. The value is never logged or echoed. The
             // body is parsed before the PIN is spent, so a bad one costs
@@ -666,11 +658,11 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
             status_line(out, "200 OK", "text/plain")?;
             out.write_str(if set { "token set\n" } else { "token cleared; the script paths are closed\n" })?;
         }
-        (Method::Get, "/api") => {
+        Route::Api => {
             status_line(out, "200 OK", "application/json")?;
             form::write_json(out, &settings::get(), &status())?;
         }
-        (Method::Post, "/api") => {
+        Route::ApiSet => {
             // Validate on a copy first so a bad pair changes nothing. The
             // network and broker keys need the token, except on the access
             // point, whose own password is the gate; the rest do not.
@@ -709,14 +701,15 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
         // Into the access point: from a script with the token, the way
         // onto a bench without hands on the buttons, or from the system
         // page with the PIN.
-        (Method::Post, "/ap") => return restart(out, req, "resetting into access point mode", Then::AccessPoint),
+        Route::AccessPoint => return restart(out, req, "resetting into access point mode", Then::AccessPoint),
         // A deliberate reset, which is also the way to test the carry:
         // no hold for a ringing alarm.
-        (Method::Post, "/reload") => return restart(out, req, "rebooting with the time carried over", Then::Reload),
-        // The bench's hangs, for trying the watchdog: watchdog.rs.
+        Route::Reload => return restart(out, req, "rebooting with the time carried over", Then::Reload),
+        // The bench's hangs, for trying the watchdog: watchdog.rs. No
+        // route of `core`'s: no release has them.
         #[cfg(feature = "bench-hang")]
-        (Method::Post, path) if path.starts_with("/hang/") => {
-            let hang = watchdog::bench::Hang::parse(&path["/hang/".len()..]);
+        Route::NotFound | Route::Portal if req.method == Method::Post && req.path.starts_with("/hang/") => {
+            let hang = watchdog::bench::Hang::parse(&req.path["/hang/".len()..]);
             match (hang, auth::token_or_pin(req.authorization)) {
                 (Some(hang), Ok(())) => {
                     watchdog::bench::request(hang);
@@ -733,13 +726,15 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
                 }
             }
         }
-        _ if net::mode() == Mode::AccessPoint => {
+        Route::Portal => {
             // The captive portal: a phone's probe lands here through the
             // DNS and is sent to the page, which the phone then shows.
             let [a, b, c, d] = crate::config::AP_ADDRESS;
             write!(out, "HTTP/1.0 302 Found\r\nLocation: http://{a}.{b}.{c}.{d}/\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n")?;
         }
-        _ => {
+        // The rescan waits and the uploads read the socket: the
+        // listener takes those itself and they do not come here.
+        Route::NotFound | Route::Scan | Route::Firmware | Route::ClipPack => {
             status_line(out, "404 Not Found", "text/plain")?;
             out.write_str("not found\n")?;
         }
@@ -749,13 +744,8 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
 
 /// `POST /scan` on the access point: ask the AP task for a scan, wait
 /// for it, and send the page back to `/` with the new list. The form
-/// body is ignored. Not a route anywhere else.
+/// body is ignored. Not a route anywhere else (`Route::Scan`).
 async fn rescan(out: &mut Response) -> Result<Then, core::fmt::Error> {
-    if net::mode() != Mode::AccessPoint {
-        status_line(out, "404 Not Found", "text/plain")?;
-        out.write_str("not found\n")?;
-        return Ok(Then::Close);
-    }
     info!("http: rescan asked for");
     let scan = net::request_scan();
     if with_timeout(SCAN_WAIT, net::scan_done(scan)).await.is_err() {
@@ -857,7 +847,7 @@ async fn upload(out: &mut Response, req: &Request<'_>, socket: &mut TcpSocket<'_
         Clips(pack::Done),
     }
     let result = match auth::token_or_pin(req.authorization) {
-        Ok(()) if req.path == "/clips" => pack::install(first, total, &mut body).await.map(Written::Clips),
+        Ok(()) if req.route == Route::ClipPack => pack::install(first, total, &mut body).await.map(Written::Clips),
         Ok(()) => ota::install(first, total, &mut body).await.map(Written::Image),
         Err(e) => {
             warn!("http: upload refused: {}", e.text);
@@ -917,7 +907,8 @@ pub async fn http_task(stack: Stack<'static>, index: usize) -> ! {
         }
         bump(&me.accepted);
         me.set(State::Reading);
-        let req = match with_timeout(HEAD_TIMEOUT, read_request(&mut socket, &mut request)).await {
+        let ap = net::mode() == Mode::AccessPoint;
+        let req = match with_timeout(HEAD_TIMEOUT, read_request(&mut socket, &mut request, ap)).await {
             Ok(req) => req,
             Err(_) => {
                 bump(&me.head_timeouts);
@@ -936,12 +927,12 @@ pub async fn http_task(stack: Stack<'static>, index: usize) -> ! {
                 let own = Own {
                     ip: stack.config_v4().map(|c| c.address.address().octets()),
                     hostname: hostname.as_str(),
-                    ap: net::mode() == Mode::AccessPoint,
+                    ap,
                 };
                 let admitted = admit(req.method, req.host, req.origin, &own);
                 let built = match (admitted, &req.body) {
                     (Err(refused), _) => turn_away(&mut out, &req, refused, own.ip, &mut socket).await,
-                    (Ok(()), Body::Inline(_)) if req.method == Method::Post && req.path == "/scan" => rescan(&mut out).await,
+                    (Ok(()), Body::Inline(_)) if req.route == Route::Scan => rescan(&mut out).await,
                     (Ok(()), Body::Inline(body)) => respond(&mut out, &req, body),
                     (Ok(()), Body::Stream { .. }) => upload(&mut out, &req, &mut socket).await,
                 };

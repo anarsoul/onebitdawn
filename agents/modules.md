@@ -144,17 +144,26 @@ status. Pure rules, with the clock and the random number passed in.
 **`core/src/http.rs`**: `Method`, `Head` (`content_length` is `None`
 when the header is absent, and `transfer_encoding` says one was sent),
 `parse_head`, `admit`; `RESPONSE_BUF` and `PAGE_MAX`, which the page
-tests assert against.
+tests assert against. `route` names what a request is for, a `Route`,
+from the method, the path and the mode; `Route::takes` is what it
+reads of a body (`Takes`: nothing, a form, an upload's stream),
+`guard` what it asks for (`Guard`) and `reads_only` whether it only
+writes a response. The tests hold the table to the rules: every
+`GET` reads only, the five guarded routes are the guarded ones, an
+unknown path on the access point is the portal's.
 
 **`src/http.rs`**: the HTTP/1.0 server, `LISTENERS` sockets each in
 its own task, with per-listener state and counters for the heartbeat.
+`respond` matches on `core`'s `Route` and does the work of each;
+`rescan` and `upload`, which wait and read the socket, are the
+listener's own.
 
 - Every request goes through `http::admit` first. One it refuses is
   answered by `turn_away` (a `302` to the address for a `GET` under
   another `Host`, else `403`; not counted as served). `status_line`
   sends `X-Frame-Options: DENY`.
-- Before a route is looked at (`NoRequest`): a `POST` without
-  `Content-Length` to a route that reads a body (`reads_body`: `/`,
+- Before a route is acted on (`NoRequest`): a `POST` without
+  `Content-Length` to a route that reads a body (`Route::takes`: `/`,
   `/settings`, `/ha`, `/api`, `/play`, `/token`, `/ota`, `/clips`) is answered
   `411`, and any `Transfer-Encoding` `400`, since a bodiless post is
   not an empty form. The command posts (`/reload`, `/ap`, `/pin`,
