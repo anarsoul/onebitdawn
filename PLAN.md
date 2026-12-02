@@ -93,7 +93,7 @@ gained: the behaviour rules under test); 4, the sound pins lent
 hear); 5, no statics in `core` (consistency alone). Their sections
 follow.
 
-### The HTTP routes as a table in `core` — priority 3 of the review's five; built 2026-12-01, not on a clock
+### The HTTP routes as a table in `core` — priority 3 of the review's five; built 2026-12-01, tried on test-clock
 
 `respond` in `src/http.rs` is one match of 250 lines: the mode is
 asked in five arms, `reads_body` is a list beside it, `/scan` is
@@ -116,13 +116,17 @@ was a `411`, is the portal's redirect. 32 bytes of the main stack
 (89 168 → 89 136), 736 bytes of flash less. The `bench-hang`
 routes stay the firmware's.
 
-Owed: on a clock, a pass over the pages and the scripts: each page
-and its form, `/api` both ways, `/play` and `/stop`, the PIN and an
-action with it, `scripts/reload.sh`, `scripts/verify-csrf.sh`, an
-upload of the firmware and of a pack, and the setup form with a
-rescan on the access point.
+On test-clock (2026-12-01), by `curl` in both modes: every route
+answers as the table says, the guarded five are `403` with no
+credentials, a bare `POST` is `411` only where a form is read, the
+forms save or come back with their field, `scripts/reload.sh`,
+`scripts/pin.sh` and `scripts/verify-csrf.sh` (by address) pass, a
+firmware upload is written and confirmed, and on the access point
+the setup form, the rescan and the portal's redirects work.
 
-### One reset at a time — priority 1 of the review's five; built 2026-12-01, not on a clock
+Owed: a clip pack's upload, and the pages in a browser.
+
+### One reset at a time — priority 1 of the review's five; built 2026-12-01, tried on test-clock
 
 `heal::reboot`, `reset` and `switch_mode` are called from the three
 listeners, MQTT, the probe, the persist task, the display task and
@@ -139,11 +143,15 @@ takes the latch only when it goes on, so a `/reload` in the hold is
 not refused. The watchdog feeder's reset is not `heal`'s and does not
 ask. No change to `.stack`.
 
-Owed: on a clock, that `/reload`, the hold into the access point and
-a self-heal still reset as they did; the race itself cannot be shown
-by hand.
+On test-clock (2026-12-01): `/reload` by the PIN and by the token,
+`/ap`, the setup form's two ways back and the reboot after an upload
+reset as before. Two `/reload` 135 ms apart, the second in the
+first's pause, were both answered and made one boot.
 
-### The persist task says "saved"; leaving the access point is `net`'s — priority 2 of the review's five; built 2026-12-01, not on a clock
+Owed: a self-heal and the hold of the buttons, which nothing in the
+change tells apart from these.
+
+### The persist task says "saved"; leaving the access point is `net`'s — priority 2 of the review's five; built 2026-12-01, tried on test-clock
 
 `persist_task` decides that a saved network means a reset into the
 station and calls `heal::switch_mode`, so `storage` knows the
@@ -160,12 +168,16 @@ is not a reset: the setup form answers `503` and says the clock
 cannot save, where it said it would restart
 (`storage::present`). 240 bytes of the main stack (89 408 → 89 168).
 
-Owed: on a clock, the setup form from the access point, a changed
-network over `/api` on the station, and a save of anything else,
-which must not reset. The `503` needs a clock with no `nvs`
-partition and is not owed.
+On test-clock (2026-12-01): the setup form posted from the access
+point with a timezone changed was saved and the clock reset into the
+station 2 s later, with the timezone; posted unchanged it left at
+once; saves of other settings on the station reset nothing.
 
-### The sound pins lent, not shared — priority 4 of the review's five; built 2026-12-01, not heard
+Owed: a changed network over `/api` on the station, not tried
+because it takes the bench clock off its network. The `503` needs a
+clock with no `nvs` partition and is not owed.
+
+### The sound pins lent, not shared — priority 4 of the review's five; built 2026-12-01, run on test-clock by its log, not heard
 
 The buzzer task and the clip task each hold a `buzzer::Pins`, the
 second made by `unsafe clone_unchecked` in `main.rs`, used by turns
@@ -184,12 +196,16 @@ returns, or the pins stay with the clip task; its one caller awaits
 it outright. 8 bytes of the main stack (89 136 → 89 128), 520 bytes
 of flash.
 
-Owed, by ear on a clock with both outputs: a note melody and a clip
-on each, a clip cut short and another started at once, the alarm's
-repeats, the output changed under a melody, and the amplifier off
-after each.
+On test-clock (2026-12-01), by the log: previews of note melodies
+and of the pack's clips on `buzzer`, `line` and `split`, each cut
+short by the next or by `/stop`, one played 25 s, and the output
+changed under a clip; every sound ended with its `clip:` line, no
+underrun, and the watchdog never tripped.
 
-### No statics in `core` — priority 5 of the review's five; built 2026-12-01, not on a clock
+Owed, by ear on a clock with both outputs: the same, the alarm's
+repeats, and the amplifier off after each.
+
+### No statics in `core` — priority 5 of the review's five; built 2026-12-01, tried on test-clock
 
 `core` is the pure half, but `settings::WATCH` and `auth`'s `PIN` and
 `SHOW_PIN` are embassy statics in it, and `auth` reads
@@ -206,9 +222,13 @@ main stack back (89 128 → 89 112), 392 bytes of flash less. Left:
 table; moving it means passing the table to everything that reads
 it, and was not tried.
 
-Owed: on a clock, a setting changed from each of a page, a button
-and MQTT and seen by the others, and a PIN shown, used and
-refused.
+On test-clock (2026-12-01): settings changed by a page's form and by
+`/api` were read back and saved, MQTT stayed connected, and a PIN
+was issued, refused when wrong (which spent it) and taken when
+right.
+
+Owed: a change by a button and by MQTT's `set/`, and the PIN seen on
+a panel.
 
 ## Three findings of a review of the pack maker (2026-11-27) — built on `next`, tried in headless Chromium
 
