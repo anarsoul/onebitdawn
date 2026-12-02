@@ -134,7 +134,7 @@ Owed: on a clock, that `/reload`, the hold into the access point and
 a self-heal still reset as they did; the race itself cannot be shown
 by hand.
 
-### The persist task says "saved"; leaving the access point is `net`'s — priority 2 of the review's five, not built
+### The persist task says "saved"; leaving the access point is `net`'s — priority 2 of the review's five; built 2026-12-01, not on a clock
 
 `persist_task` decides that a saved network means a reset into the
 station and calls `heal::switch_mode`, so `storage` knows the
@@ -142,15 +142,19 @@ network's modes; and with no store there is no task, which is the
 backlog's "without a usable `nvs` partition a provisioning save
 never leaves the access point".
 
-`storage` signals each save done (or, with no store, that there is
-none to wait for); the rule of when to leave (the network changed on
-the station, any network on the access point) moves beside the mode
-in `net`, as a pure function in `core`'s `net` under test, asked by
-a future in `mode_task`. The write is still done before the reset.
-Closes that backlog item.
+Built: `storage` signals each save with the network it wrote
+(`storage::saved`); the rule of when to leave is `core`'s
+`net::leaves`, under test, asked by `net::leave_task`, a future of
+`mode_task` in both modes. The write is still done before the reset.
+A reset with no store would come back with no network, so that case
+is not a reset: the setup form answers `503` and says the clock
+cannot save, where it said it would restart
+(`storage::present`). 240 bytes of the main stack (89 408 → 89 168).
 
-Owed: all of it; then the setup form on a clock, once from the
-access point and once with a changed network on the station.
+Owed: on a clock, the setup form from the access point, a changed
+network over `/api` on the station, and a save of anything else,
+which must not reset. The `503` needs a clock with no `nvs`
+partition and is not owed.
 
 ### The sound pins lent, not shared — priority 4 of the review's five, not built
 
@@ -1601,8 +1605,9 @@ Bugs, in rough order of value:
 
 Gaps:
 
-- **Without a usable `nvs` partition a provisioning save never
-  leaves the access point.** The reset into station mode is in
+- ~~**Without a usable `nvs` partition a provisioning save never
+  leaves the access point.**~~ Built 2026-12-01: the form says the
+  clock cannot save ("The persist task says saved", above). The reset into station mode is in
   `persist_task`, spawned only when `Store::open` succeeded; with no
   store the setup page still says the clock will reset. A bad
   partition table only. Fix: answer differently, or reset from the

@@ -48,7 +48,7 @@ use crate::buzzer;
 use crate::config::HTTP_PORT;
 use crate::form::{self, Allow, FormError, HealStamp, LocalNow, Note, Page, Status};
 use crate::net::{self, Mode};
-use crate::{auth, clock, display, heal, mqtt, ota, pack, sensors, settings, watchdog};
+use crate::{auth, clock, display, heal, mqtt, ota, pack, sensors, settings, storage, watchdog};
 
 /// The tab icon: the panel as pixel art, a 32 px `12:34` and a 16 px
 /// `1:23` as PNG entries in one ICO, served at the path browsers ask
@@ -527,6 +527,13 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
                 Ok(()) if trial.wifi.is_none() => {
                     warn!("http: setup form named no network");
                     redirect_home(out, Note::Refused(FormError::BadValue, None))?;
+                }
+                // Nowhere to save it: the reset into the network would
+                // come back with none. Not the page that says it restarts.
+                Ok(()) if trial != current && !storage::present() => {
+                    warn!("http: setup form refused, the clock has no settings store");
+                    status_line(out, "503 Service Unavailable", "text/plain")?;
+                    out.write_str("this clock cannot save settings: it has no settings partition. Flash it over USB\n")?;
                 }
                 Ok(()) => {
                     status_line(out, "200 OK", "text/html; charset=utf-8")?;

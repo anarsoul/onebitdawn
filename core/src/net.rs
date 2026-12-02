@@ -15,6 +15,20 @@
 //! reset costs a dark blink, the time being carried across it.
 
 use crate::config::NETWORK_RESET_SECS;
+use crate::settings::Credentials;
+
+/// Whether a save of the settings is followed by a reset into the
+/// station: `saved` is the network just written, `boot` the one this
+/// boot started with. On the station, a network that changed, which is
+/// how a credential change over the API moves a running clock to
+/// another network (a network cleared as well: that reset finds none
+/// and raises the access point). On the access point, any network
+/// there is to join, changed or not: being configured is the only
+/// reason to be there, and whatever was posted with the network is in
+/// flash by now.
+pub fn leaves(access_point: bool, saved: &Credentials, boot: &Credentials) -> bool {
+    if access_point { !saved.is_none() } else { saved != boot }
+}
 
 /// What the probe saw in one period.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -94,6 +108,30 @@ impl Health {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{Secret, Text};
+
+    fn network(ssid: &str, password: &str) -> Credentials {
+        Credentials { ssid: Text::new(ssid).unwrap(), password: Secret(Text::new(password).unwrap()) }
+    }
+
+    #[test]
+    fn a_station_leaves_for_a_changed_network_alone() {
+        let boot = network("home", "password1");
+        assert!(!leaves(false, &boot, &boot), "a save of anything else stays");
+        assert!(leaves(false, &network("other", "password1"), &boot));
+        assert!(leaves(false, &network("home", "password2"), &boot), "a password alone is a change");
+        assert!(leaves(false, &Credentials::NONE, &boot), "cleared: into the access point by way of the reset");
+        assert!(!leaves(false, &Credentials::NONE, &Credentials::NONE));
+    }
+
+    #[test]
+    fn an_access_point_leaves_for_any_network() {
+        let boot = network("home", "password1");
+        assert!(leaves(true, &boot, &boot), "unchanged, with a timezone posted beside it");
+        assert!(leaves(true, &network("other", "password2"), &Credentials::NONE));
+        assert!(!leaves(true, &Credentials::NONE, &Credentials::NONE), "nothing to join");
+        assert!(!leaves(true, &Credentials::NONE, &boot));
+    }
 
     /// The probe's period, as the firmware's.
     const PERIOD: u32 = 30;

@@ -353,10 +353,13 @@ The form's rules:
   field but the password in the tab's session storage at the submit
   and puts them back when the page carries `?error=`.
 - A form that changes nothing resets at once (`Then::Join`). One that
-  changes anything is committed, the persist task saves it and then
-  resets. Every save on the access point resets into the station once
-  a network is stored, whatever changed, so a timezone or hostname
-  posted with the form reaches flash before the clock leaves.
+  changes anything is committed, the persist task saves it and
+  `net::leave_task` then resets. Every save on the access point resets
+  into the station once a network is stored, whatever changed, so a
+  timezone or hostname posted with the form reaches flash before the
+  clock leaves (`core`'s `net::leaves`). On a clock with no settings
+  store the form is refused with a `503` that says so: the reset
+  would come back with no network.
 
 Both switches between station and access point (`heal::switch_mode`)
 start the carry record over, keeping only the OTA boot count: no time,

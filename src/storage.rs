@@ -21,8 +21,11 @@
 //! every operation on the second handle fails its bounds check.
 
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use critical_section::Mutex as CsMutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
 use embedded_storage::nor_flash::{NorFlash as BlockingNorFlash, ReadNorFlash as BlockingReadNorFlash};
@@ -33,9 +36,7 @@ use log::{error, info, warn};
 use sequential_storage::cache::{Cache, Uncached};
 use sequential_storage::map::{MapConfig, MapStorage};
 
-use crate::net::{self, Mode};
-use crate::settings::{self, RECORD_LEN, Settings};
-use crate::heal;
+use crate::settings::{self, Credentials, RECORD_LEN, Settings};
 
 /// The one map key.
 const KEY: u8 = 0;
@@ -179,6 +180,7 @@ impl Store {
                 return None;
             }
         };
+        PRESENT.store(true, Ordering::Relaxed);
         Some(Store { map: Map::new(AsyncFlash, config, NoCache::new_uncached()), scratch: Scratch([0; SCRATCH]), oversized: false, outdated: false })
     }
 
@@ -242,27 +244,40 @@ impl Store {
     }
 }
 
+/// Whether this boot has a store, so that a change will be saved: set
+/// by `Store::open`, before anything asks.
+static PRESENT: AtomicBool = AtomicBool::new(false);
+
+/// Whether settings persist. Without a usable `nvs` partition they
+/// live in RAM for this boot.
+pub fn present() -> bool {
+    PRESENT.load(Ordering::Relaxed)
+}
+
+/// The network of the record a save has just written; the last, if
+/// nobody took one between two saves.
+static SAVED: Signal<CriticalSectionRawMutex, Credentials> = Signal::new();
+
+/// Wait for a save and return the network it wrote. Whether the clock
+/// then leaves for that network is `net`'s to say (`net::leave_task`,
+/// the one waiter); the write is done before this returns, by
+/// construction.
+pub async fn saved() -> Credentials {
+    SAVED.wait().await
+}
+
 /// Write the settings to flash whenever they change, once they have been
 /// stable for [`SETTLE`]. `stored` is what the flash holds at start. A
 /// save that fails is tried again after [`RETRY_MIN`], doubling to
 /// [`RETRY_MAX`], so a change does not live only in RAM until the next
 /// one; a change during the wait is what gets saved.
 ///
-/// A save is followed by a reset into station mode (`heal::switch_mode`)
-/// when, on the station, it changed the Wi-Fi credentials, which is how
-/// a credential change over the API moves a running clock to another
-/// network; or, on the access point, whenever a network is stored,
-/// since being configured is the only reason to be on the access point,
-/// and the timezone or hostname posted with an unchanged network must
-/// reach flash before the clock leaves. The settle time is what lets
-/// the HTTP response out first, and the write is done before the reset
-/// by construction. The credentials are compared with what this boot
-/// started with, not with `stored`, which is `None` on a first boot
-/// that runs on the build-time seed.
+/// Each save is told to whoever waits in `saved`, which is how a
+/// changed network becomes a reset into it. The settle time is what
+/// lets the HTTP response out before that.
 #[embassy_executor::task]
 pub async fn persist_task(mut store: Store, mut stored: Option<Settings>) -> ! {
     let mut rx = settings::receiver();
-    let boot_wifi = settings::get().wifi;
     // The boot value is already in flash (or is the default); do not
     // rewrite it.
     let _ = rx.try_changed();
@@ -302,13 +317,7 @@ pub async fn persist_task(mut store: Store, mut stored: Option<Settings>) -> ! {
                 Ok(()) => {
                     info!("settings: saved");
                     stored = Some(s);
-                    let leave = match net::mode() {
-                        Mode::Station => s.wifi != boot_wifi,
-                        Mode::AccessPoint => !s.wifi.is_none(),
-                    };
-                    if leave {
-                        heal::switch_mode(false).await
-                    }
+                    SAVED.signal(s.wifi);
                     break;
                 }
                 Err(e) => {

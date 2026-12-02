@@ -127,6 +127,7 @@ the `ota_0` slot; the CI and the release run it.
 | 2026-11-28 | 87.5 KB | on `next`: a PT3 tune's samples by runs, 76 bytes of `.rwtext` for the fill's choice of body (89 640 → 89 568); 2190 bytes of flash |
 | 2026-11-28 | 87.5 KB | a SID tune's samples by runs, 8 bytes of `.rwtext` (89 512 → 89 504); 2986 bytes of flash; `sid::Tune::block`'s frame is 1120 bytes, the run's steps |
 | 2026-11-29 | 87.3 KB | the shaper's high-pass feeds back what its output's rounding drops, 76 bytes of `.rwtext` (89 480 → 89 424); 110 bytes of flash |
+| 2026-12-01 | 87.3 → 87.1 KB | a save told to `net::leave_task`, a `Signal` of the network and the future (89 408 → 89 168) |
 
 How much of it is used, measured 2026-11-23 on the bare bench board
 with the `stack-watch` feature (`src/stack.rs`: the stack painted,

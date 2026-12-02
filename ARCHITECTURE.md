@@ -94,6 +94,7 @@ executor** runs the rest cooperatively.
 | in `mode_task`, station | `net::ntp_task`, `hostname_task`, `monitor_task`, `probe_task` | sockets | time sync, DHCP hostname, link log, gateway ping and the self-heal trigger |
 | in `mode_task`, station | `mqtt::mqtt_task` | a socket | Home Assistant session |
 | in `mode_task`, station | `mdns::mdns_task` | a socket, the mDNS group | answers for `<hostname>.local` |
+| in `mode_task`, both | `net::leave_task` | nothing | the reset into the station after a save that calls for it |
 | in `mode_task`, access point | `net::ap_task`, `dhcpd::dhcpd_task`, `dnsd::dnsd_task` | the controller, sockets | the setup network, its leases, captive DNS |
 
 Tasks talk through a small set of statics, each private to one
@@ -103,7 +104,8 @@ it, and the ringing edges are the display's, which makes them:
 
 - `settings::WATCH` (a `Watch` with `RECEIVERS` subscribers: display,
   persist, hostname, MQTT). All writes go through `settings::update`.
-- `Signal`s for commands: play/stop to the buzzer, start/stop/done to
+- `Signal`s for commands: play/stop to the buzzer, a save done from
+  the persist task to `net`, start/stop/done to
   the clip task, stop/resume to the scan, silence to the display and
   its ringing edges to MQTT, a PIN to show on the panel, goodbye to
   MQTT, rescan to the access point.
@@ -273,8 +275,8 @@ caller that comes after waits for it:
   `probe_task` each period whether there is an address and whether
   the gateway answers); waits out a ringing alarm.
 - `heal::switch_mode`: between station and access point, by the
-  button hold, `/ap`, the setup form, or the persist task once a
-  changed network is saved; starts the carry record over, with no
+  button hold, `/ap`, the setup form, or `net::leave_task` once the
+  persist task has saved a changed network; starts the carry record over, with no
   time in it.
 
 A hang is ended by the watchdog (`src/watchdog.rs` over

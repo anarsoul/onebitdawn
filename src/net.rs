@@ -17,7 +17,7 @@ use embassy_net::icmp::ping::{PingManager, PingParams};
 use embassy_net::icmp::PacketMetadata as IcmpPacketMetadata;
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{ConfigV4, DhcpConfig, IpAddress, Ipv4Address, Ipv4Cidr, Runner, Stack, StaticConfigV4};
-use embassy_futures::join::{join, join3, join4};
+use embassy_futures::join::{join, join4};
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
@@ -34,11 +34,11 @@ use sntpc::{NtpContext, get_time};
 use sntpc_net_embassy::UdpSocketWrapper;
 use sntpc_time_embassy::EmbassyTimestampGenerator;
 
-use onebitdawn_core::net::{Health, Seen};
+use onebitdawn_core::net::{Health, Seen, leaves};
 
 use crate::form::Network;
 use crate::settings::{Credentials, Hostname, Text};
-use crate::{clock, config, dhcpd, dnsd, heal, mdns, mqtt, ota, settings};
+use crate::{clock, config, dhcpd, dnsd, heal, mdns, mqtt, ota, settings, storage};
 
 const NTP_PORT: u16 = 123;
 const LOCAL_PORT: u16 = 12345;
@@ -531,11 +531,29 @@ fn poke(stack: Stack<'static>) {
 #[embassy_executor::task]
 pub async fn mode_task(controller: WifiController<'static>, stack: Stack<'static>, mac: [u8; 6]) -> ! {
     if mode() == Mode::AccessPoint {
-        join3(ap_task(controller, ap_ssid(mac)), dhcpd::dhcpd_task(stack), dnsd::dnsd_task(stack)).await.0
+        join4(ap_task(controller, ap_ssid(mac)), dhcpd::dhcpd_task(stack), dnsd::dnsd_task(stack), leave_task()).await.0
     } else {
         let link = join4(wifi_task(controller, stack), ntp_task(stack), hostname_task(stack), monitor_task(stack));
-        let services = join3(probe_task(stack), mdns::mdns_task(stack), mqtt::mqtt_task(stack, mqtt::DeviceId::from_mac(mac)));
+        let services =
+            join4(probe_task(stack), mdns::mdns_task(stack), mqtt::mqtt_task(stack, mqtt::DeviceId::from_mac(mac)), leave_task());
         join(link, services).await.0.0
+    }
+}
+
+/// Reset into the station when a save of the settings calls for it
+/// (`core`'s `net::leaves`): a network changed on the station, any
+/// network on the access point. The network is the one the save wrote,
+/// compared with what this boot started with, not with the stored
+/// record, which a first boot on the build's seed has none of. A clock
+/// with no store saves nothing and so never leaves this way: the setup
+/// form says so (`http`).
+pub async fn leave_task() -> ! {
+    let boot = settings::get().wifi;
+    loop {
+        let saved = storage::saved().await;
+        if leaves(mode() == Mode::AccessPoint, &saved, &boot) {
+            heal::switch_mode(false).await
+        }
     }
 }
 

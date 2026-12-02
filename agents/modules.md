@@ -103,8 +103,8 @@ record.
 **`src/storage.rs`**: the one flash handle (`with_flash`), the nvs
 partition lookup, the `sequential-storage` map over it, and the
 debounced persist task. The task compares records, not structs, and
-resets into station mode after a save that changed the credentials, or
-after any save on the access point with a network stored.
+tells each save, with the network it wrote, to `saved`'s one waiter,
+`net::leave_task`. `present` is whether there is a store at all.
 
 **`core/src/buttons.rs`**: `Button`, `Kind`, `Event`.
 
@@ -808,6 +808,8 @@ activate, reboot; `VERSION` from `build.rs`.
   station's `wifi_task`, `ntp_task`, `hostname_task`, `monitor_task`,
   `probe_task`, `mdns_task` and `mqtt_task`, which are plain `async
   fn`s. One static future as large as the larger set.
+- `leave_task`, in both sets, waits for a save (`storage::saved`) and
+  resets into the station when `core`'s `net::leaves` says so.
 - The station, on the stored credentials: a scan before every connect,
   the connect pinned to the BSSID and channel that scan heard loudest
   (a new choice each time; the driver chooses only when the scan heard
