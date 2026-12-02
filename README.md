@@ -247,7 +247,6 @@ What the adapter connects:
 | GPIO1 | 4 | R_P | LDR divider, adapter R1 10 kΩ to 3V3 |
 | GPIO20 | | | line output, through the filter to J2's A+ |
 | GPIO10 | | | amplifier shutdown, J2's SD, adapter R3 10 kΩ to ground |
-| 5V | 6 | +5V | supply |
 | 5V | 6 | +5V | supply, and J2's 5V |
 | GND | 8 | GND | ground, and J2's A− and GND |
 
@@ -267,9 +266,12 @@ Class D Audio Amplifier") and its copies, the CJMCU-832 among them: J2's pins ar
 (the board's Vin) and GND.
 
 1. Fit the filter and R3 on the adapter, and leave R6 off.
-2. **Take the pull-up off the amplifier board's SD pin**: R3 on
-   Adafruit's board, 10 kΩ from SD to Vin; on a copy, find it with a
-   meter. This is not optional: left on, it makes a voltage divider
+2. **Take the pull-up off the amplifier board's SD pin.** The
+   resistor to remove is on the amplifier board, not on the adapter:
+   10 kΩ from SD to Vin, which Adafruit's board also labels R3; on a
+   copy, find it with a meter. Two resistors are called R3 here: the
+   adapter's stays, the amplifier board's goes. This is not optional:
+   left on, it makes a voltage divider
    with the adapter's R3, the pull-down on the same pin, so SD
    sits at 2.5 V whenever the ESP32-C3 is not driving it, which is
    "on" to the amplifier, and the shutdown does not work; it also
@@ -278,9 +280,11 @@ Class D Audio Amplifier") and its copies, the CJMCU-832 among them: J2's pins ar
    stands too high and the lid does not close. Solder the header to
    the adapter with the plastic on, then take the plastic off the
    pins; pliers or a screwdriver help, and do **not** damage the
-   board. The amplifier board then goes on top, down on the bare
-   pins, pin for pin, and is soldered there. `supermini_v3` and
-   `zero_v5` have J2 turned so that the board lies across the clock,
+   board. The amplifier board then goes onto the bare pins, pin for
+   pin, and is soldered there: **under** the adapter board on
+   `supermini_v2` and `zero_v4`, **on top of** it on `supermini_v3`
+   and `zero_v5`, so the header is soldered in from that side. The
+   latter two have J2 turned so that the board lies across the clock,
    clear of the lid's speaker socket; they are not built yet.
 4. The speaker goes on the amplifier board's output: 8 Ω, and
    neither wire to ground. With a 27 mm one in the raised lid's
