@@ -11,9 +11,11 @@ their values.
 ## The shape of it
 
 An ESP32-C3 replaces the 8051 of an HU-058 LED clock. It drives the
-panel's two AiP33628 LED drivers, a buzzer, two buttons and two
-analogue sensors, and it is on Wi-Fi for the time (SNTP), its own web
-pages, Home Assistant (MQTT) and firmware updates.
+panel's two AiP33628 LED drivers, a buzzer and, on a clock that has
+one, an amplifier's line output, two buttons and two analogue
+sensors, and it is on Wi-Fi for the time (SNTP), its own web pages,
+Home Assistant (MQTT), its name on the LAN (mDNS) and updates of the
+firmware and of the clip pack.
 
 The firmware is Rust, `no_std`, on esp-hal with Embassy tasks under
 esp-rtos. There is no heap use outside the Wi-Fi driver. Three ideas
@@ -32,13 +34,13 @@ shape everything else:
 
 | crate | what it holds |
 | --- | --- |
-| `core/` (`onebitdawn-core`) | hardware-independent logic: the driver's wire format, panel map and font, UI state machine, settings and their flash record, form parser and HTML pages, HTTP head parser, auth rules, timezone rules, MQTT topics and discovery payload, the sound players (PCM, ADPCM, beeper, XM, SID, AY/PT3), sensor tables. Builds for the host; each module ends with its tests |
+| `core/` (`onebitdawn-core`) | hardware-independent logic: the driver's wire format, panel map and font, UI state machine, settings and their flash record, form parser and HTML pages, HTTP head parser, auth rules, timezone rules, MQTT topics and discovery payload, the mDNS responder's messages, the station's self-heal rule, the watchdog's deadlines, the carry record's codec, the sound players (PCM, ADPCM, beeper, XM, SID, AY/PT3), sensor tables. Builds for the host; a module with logic ends with its tests |
 | `tools/pack/` (`onebitdawn-pack`) | the pack maker, for the host and the browser and never the chip: the converters from modules, tunes and sound files to clips, and the pack writer, over `core`'s formats, parser and players. A command (`main.rs`) and, as WebAssembly, the page in `docs/pack/` (`web.rs`, `wasm.rs`) |
 | root (`onebitdawn`) | the tasks and drivers around it: `src/*.rs` and `src/bin/main.rs`. `src/lib.rs` re-exports the `core` modules that have no hardware half, and a split module's hardware half re-exports the pure types its callers need, so firmware code says `crate::…`; the players are reached through `core`'s `clip` |
 
 A module with both halves has the same name in each crate (`clock`,
-`carry`, `http`, `ota`, `pack`, `buttons`, `clip`, `mqtt`, `net`,
-`sensors`, `watchdog`): types
+`carry`, `http`, `ota`, `pack`, `buttons`, `clip`, `mqtt`, `mdns`,
+`net`, `sensors`, `watchdog`): types
 and rules in `core/src/`, the peripheral and the task in `src/`.
 Build-time configuration (credentials, timezone, token, clips) is read
 by `core/src/config.rs` and `core/build.rs`.
@@ -64,8 +66,9 @@ by `core/src/config.rs` and `core/build.rs`.
 4. Choose the mode for this whole boot: **station**, or **access
    point** if no network is stored or the carry record asks for it.
    The driver does not do both.
-5. Build the Wi-Fi controller and the embassy-net stack, start the two
-   executors and spawn the tasks.
+5. Build the Wi-Fi controller and the embassy-net stack, start the
+   interrupt executor (the thread executor is the one `main` runs on)
+   and spawn the tasks.
 6. Stay as the minute heartbeat log.
 
 ## Executors and tasks
@@ -93,21 +96,25 @@ executor** runs the rest cooperatively.
 | in `mode_task`, station | `mdns::mdns_task` | a socket, the mDNS group | answers for `<hostname>.local` |
 | in `mode_task`, access point | `net::ap_task`, `dhcpd::dhcpd_task`, `dnsd::dnsd_task` | the controller, sockets | the setup network, its leases, captive DNS |
 
-Tasks talk through a small set of statics, each defined in the module
-that owns the receiving side and wrapped in functions:
+Tasks talk through a small set of statics, each private to one
+module and wrapped in its functions; mostly the module of the
+receiving side, but the PIN to show is `core::auth`'s, which issues
+it, and the ringing edges are the display's, which makes them:
 
 - `settings::WATCH` (a `Watch` with `RECEIVERS` subscribers: display,
   persist, hostname, MQTT). All writes go through `settings::update`.
 - `Signal`s for commands: play/stop to the buzzer, start/stop/done to
-  the clip task, stop/resume to the scan, silence and ringing edges at
-  the display, a PIN to show there (`core::auth`), goodbye to MQTT,
-  rescan to the access point.
+  the clip task, stop/resume to the scan, silence to the display and
+  its ringing edges to MQTT, a PIN to show on the panel, goodbye to
+  MQTT, rescan to the access point.
 - One `Channel` of button events.
 - Atomics for readings and counters (sensor millivolts, RSSI, probe
   and MQTT counts, the clip task's flag for a clip on the PDM
   converter, which the sensor task holds the thermometer by) with a single writer each; the target has no
   atomic read-modify-write, so anything with two writers is behind a
-  critical section.
+  critical section. The one exception is the amplifier's state
+  (`buzzer::Pins`), written by the buzzer task and the clip task,
+  which hold the sound pins by turns.
 
 ## Display path
 
@@ -148,14 +155,16 @@ interrupts off), a deliberate reset or the watchdog feeder's
 
 ## Sound path
 
-One pin, two sources. The buzzer's transistor is on at any driven
-level, so the pin is open drain throughout and released means silent.
+Two sources, the note melodies and the clips, and up to three pins.
+The buzzer's transistor is on at any driven
+level, so its pin is open drain throughout and released means silent.
 A clock with an amplifier has a second pin, the line output, push-pull
 and low at rest; the `output` setting says which of the two a sound
 goes out of, or the note melodies on the one and the clips on the
 other, read at each tone and each clip (`buzzer::Pins`). A third
 pin is that amplifier's shutdown, which the buzzer task holds high
-for the length of a melody on the line output and low otherwise.
+for the length of a melody on the line output and low otherwise; the
+clip task raises it only for an output changed under a melody.
 
 - **Note melodies**: `buzzer_task` plays pitch-and-length tables from
   `core::melody` as LEDC PWM on the buzzer; for the line output it
@@ -212,6 +221,10 @@ executor.
   for one device, a retained state topic carrying the `/api` JSON, and
   `set/<key>` and `cmd` topics restricted to an allow list. Reconnects
   with back-off; says goodbye before a deliberate reset.
+- **mDNS** (`src/mdns.rs` over `core::mdns`): on the station, a
+  responder for `<hostname>.local`, announced when the address comes
+  up and answered to askers on the clock's own network, with a limit
+  on the multicast answers.
 - **Clip pack upload** (`src/pack.rs`): `POST /clips`, streamed into
   the `clips` partition with the OTA's sector writer and hash check;
   the pack leaves the melody table first, what was written is parsed

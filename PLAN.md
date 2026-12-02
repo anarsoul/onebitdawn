@@ -82,6 +82,103 @@ is poor, and a reconnect when a much stronger BSSID of the same
 network is seen, is the obvious shape; nothing is designed. A
 feature, so for `next`, not for master before v0.5.
 
+### The architecture review's five (2026-12-01) — in the order to build
+
+By what each is worth for what it costs: 1, one reset at a time
+(small, and the only one of the five that is a bug, if an unlikely
+one); 2, the persist task says "saved" (small, closes a backlog
+item); 3, the HTTP routes as a table (the largest, and the most
+gained: the behaviour rules under test); 4, the sound pins lent
+(removes an `unsafe`, touches the sound path, needs a clock to
+hear); 5, no statics in `core` (consistency alone). Their sections
+follow.
+
+### The HTTP routes as a table in `core` — priority 3 of the review's five, not built
+
+`respond` in `src/http.rs` is one match of 250 lines: the mode is
+asked in five arms, `reads_body` is a list beside it, `/scan` is
+taken out in the task because it waits. The behaviour rules (no
+`GET` changes anything, credentials before a body, a PIN an action)
+hold by reading, not by a test.
+
+`core::http` gets a `Route`, made from the method, the path and the
+mode, that says whether it reads a body, whether its body is a
+stream and what guards it (nothing, the token for some keys, the
+token or the PIN); `src/http.rs` matches on the `Route` and does the
+work. Host tests then hold the table to the rules: every `GET` route
+is one of those that only write a response, every guarded route is
+named as such, an unknown path on the access point is the portal's
+redirect. No change of behaviour; `.stack` and the image's size
+checked after.
+
+Owed: all of it.
+
+### One reset at a time — priority 1 of the review's five, not built
+
+`heal::reboot`, `reset` and `switch_mode` are called from the three
+listeners, MQTT, the probe, the persist task, the display task and
+the OTA, and two may run at once: `GOODBYE_DONE` is a `Signal`, with
+one waiter, so the second caller takes the first's wake and the
+first waits out `GOODBYE_WAIT`; and a `reboot`'s `carry_time` races
+a `switch_mode`'s `freeze` in the pause before the reset. Unlikely,
+never seen.
+
+A latch in `heal`, taken under a critical section: the first caller
+goes on, a later one waits for ever, so the first reset's record is
+the one carried. A `reset` held by a ringing alarm takes the latch
+only when it goes on, so a `/reload` in the hold is not refused.
+
+Owed: all of it; nothing of it shows on a panel.
+
+### The persist task says "saved"; leaving the access point is `net`'s — priority 2 of the review's five, not built
+
+`persist_task` decides that a saved network means a reset into the
+station and calls `heal::switch_mode`, so `storage` knows the
+network's modes; and with no store there is no task, which is the
+backlog's "without a usable `nvs` partition a provisioning save
+never leaves the access point".
+
+`storage` signals each save done (or, with no store, that there is
+none to wait for); the rule of when to leave (the network changed on
+the station, any network on the access point) moves beside the mode
+in `net`, as a pure function in `core`'s `net` under test, asked by
+a future in `mode_task`. The write is still done before the reset.
+Closes that backlog item.
+
+Owed: all of it; then the setup form on a clock, once from the
+access point and once with a changed network on the station.
+
+### The sound pins lent, not shared — priority 4 of the review's five, not built
+
+The buzzer task and the clip task each hold a `buzzer::Pins`, the
+second made by `unsafe clone_unchecked` in `main.rs`, used by turns
+by agreement; the amplifier's state is the static `AMP_ON`, with
+both as writers.
+
+The buzzer task owns the `Pins` and sends them in the clip task's
+`Request`; the clip task gives them back with `DONE`, on every way
+out of a clip (its end, a stop, a clip that cannot be played), and
+the amplifier's state becomes a field. To settle first: that `Pins`
+may cross from the thread executor to the interrupt one (`Send`),
+and what the buzzer task does if a `DONE` never comes, which today
+the watchdog ends.
+
+Owed: all of it; then a melody and a clip on each output, and the
+output changed under a melody.
+
+### No statics in `core` — priority 5 of the review's five, not built
+
+`core` is the pure half, but `settings::WATCH` and `auth`'s `PIN` and
+`SHOW_PIN` are embassy statics in it, and `auth` reads
+`Instant::now()` itself; the other modules with state are split,
+the state in `src/`. For consistency more than for a gain: `auth`
+and `settings` split the same way, the types, `PinState` and the
+rules in `core` with the time as an argument, the statics and their
+functions in `src/` under the same names, so no caller changes. The
+last of the five, and only if the split costs no stack.
+
+Owed: all of it.
+
 ## Three findings of a review of the pack maker (2026-11-27) — built on `next`, tried in headless Chromium
 
 A review of the commits of 2026-11-26 and 27 (`bug-report.md`, not

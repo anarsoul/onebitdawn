@@ -226,8 +226,9 @@ in `src/` under the same name: `buttons`, `clock`, `carry`, `http`,
 half imports what it needs from `onebitdawn_core` and re-exports the
 types its callers use. The players (`adpcm`, `xm`, `sid`, `ay`,
 `pt3`, `refs`, `shape`) are not re-exported: the firmware reaches
-them through `core`'s `clip`. Each `core` module ends with
-its `#[cfg(test)] mod tests`. The full account of each file is
+them through `core`'s `clip`. Each `core` module with logic ends with
+its `#[cfg(test)] mod tests` (`buttons` and `config` have none to
+test; `refs` is under those of its readers, `clip` and `sid`). The full account of each file is
 `agents/modules.md`.
 
 | file | role |
@@ -298,7 +299,8 @@ Each with its measurements in `agents/hardware.md`.
   whole swing for half a period into the amplifier.
 - **Amplifier shutdown (GPIO10)** is high only from before a sound on
   the line output to after it; the buzzer task brackets a melody with
-  it and `Pins` is its only way. Never driven while the output is
+  it, the clip task raises it only for an output changed under the
+  melody, and `Pins` is the only way to it. Never driven while the output is
   `buzzer`, and low at boot before GPIO20 is driven.
 - **The GDMA's `out_dscr` is not the descriptor being read**; it names
   the one two further on. Pace a DMA ring by time and use the register
