@@ -109,8 +109,13 @@ or the PIN) and whether it only writes a response (`reads_only`);
 hold the table to the rules: every `GET` reads only, the five
 guarded routes are the guarded ones in both modes, an unknown path
 on the access point is the portal's redirect. The guard is the
-table's word, not yet the code's: each arm still makes its own call
-to `auth`. One change of behaviour: a `POST` with no
+code's word too: `http::cleared` asks for what `Route::guard` says,
+once, before `respond` or `upload` acts, and no arm asks `auth`
+itself; the new token's body is parsed before it, so a bad one still
+costs a `400` and not the PIN (seen on test-clock: two bad bodies,
+then the same PIN took a `/reload`, and was spent). The keys of
+`Guard::Keys` are `http::keys`. 64 bytes of the main stack for it
+(89 112 → 89 048). One change of behaviour: a `POST` with no
 `Content-Length` to `/settings` or `/ha` on the access point, which
 was a `411`, is the portal's redirect. 32 bytes of the main stack
 (89 168 → 89 136), 736 bytes of flash less. The `bench-hang`

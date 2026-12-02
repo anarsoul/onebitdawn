@@ -130,6 +130,7 @@ the `ota_0` slot; the CI and the release run it.
 | 2026-12-01 | 87.3 → 87.1 KB | a save told to `net::leave_task`, a `Signal` of the network and the future (89 408 → 89 168) |
 | 2026-12-01 | 87.1 → 87.0 KB | a request's `Route`, a word a listener (89 168 → 89 136); 736 bytes of flash less |
 | 2026-12-01 | 87.0 KB | the sound pins lent by value, 8 bytes, and the settings' `Watch` and the PIN in `src/`, 16 (89 136 → 89 112) |
+| 2026-12-01 | 87.0 KB | a route's credentials asked for in one place, some 20 bytes a listener (89 112 → 89 048) |
 
 How much of it is used, measured 2026-11-23 on the bare bench board
 with the `stack-watch` feature (`src/stack.rs`: the stack painted,

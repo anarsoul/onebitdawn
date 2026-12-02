@@ -168,7 +168,9 @@ unknown path on the access point is the portal's.
 its own task, with per-listener state and counters for the heartbeat.
 `respond` matches on `core`'s `Route` and does the work of each;
 `rescan` and `upload`, which wait and read the socket, are the
-listener's own.
+listener's own. `cleared` is the one place a route's credentials are
+asked for, by `Route::guard`, before either acts, and after the new
+token's body has parsed; `keys` is what `/api` may set.
 
 - Every request goes through `http::admit` first. One it refuses is
   answered by `turn_away` (a `302` to the address for a `GET` under

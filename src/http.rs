@@ -46,7 +46,7 @@ use embassy_time::{Duration, with_timeout};
 use embedded_io_async::{Read, Write};
 use log::{info, warn};
 
-use onebitdawn_core::http::{BODY_MAX, HEADERS_MAX, Method, Own, PAGE_MAX, RESPONSE_BUF, Refused, Route, Takes, admit, parse_head, route};
+use onebitdawn_core::http::{BODY_MAX, Guard, HEADERS_MAX, Method, Own, PAGE_MAX, RESPONSE_BUF, Refused, Route, Takes, admit, parse_head, route};
 
 use crate::buzzer;
 use crate::config::HTTP_PORT;
@@ -472,27 +472,61 @@ enum Then {
     AccessPoint,
 }
 
-/// `POST /reload` and `POST /ap`: a reset of the kind `then`, for the
-/// token or the PIN the system page's visitor read off the panel.
-fn restart(out: &mut Response, req: &Request<'_>, what: &str, then: Then) -> Result<Then, core::fmt::Error> {
-    match auth::token_or_pin(req.authorization) {
-        Ok(()) => {
-            warn!("http: {what} requested");
-            status_line(out, "200 OK", "text/plain")?;
-            writeln!(out, "{what}")?;
-            Ok(then)
-        }
-        Err(e) => {
-            warn!("http: {what} refused: {}", e.text);
-            status_line(out, e.status, "text/plain")?;
-            writeln!(out, "{}", e.text)?;
-            Ok(Then::Close)
-        }
+/// What the route's guard asks of the request (`Route::guard`): the
+/// token or the PIN for the five routes that have `Guard::TokenOrPin`,
+/// nothing here for the rest. The one place a route's credentials are
+/// asked for: `respond` and `upload` call it before they act, and no
+/// arm asks `auth` itself. A PIN is spent by the asking, so whatever
+/// can be refused for another reason is refused first.
+fn cleared(req: &Request<'_>) -> Result<(), auth::Refusal> {
+    match req.route.guard() {
+        Guard::TokenOrPin => auth::token_or_pin(req.authorization),
+        Guard::Open | Guard::Keys => Ok(()),
     }
+}
+
+/// The keys the request may set on a route with `Guard::Keys`, which
+/// is `/api`: the network and the broker with the token alone, except
+/// on the access point, whose own password is the gate; the rest of
+/// the keys are anybody's on the LAN.
+fn keys(req: &Request<'_>) -> Allow {
+    let trusted = net::mode() == Mode::AccessPoint || auth::token(req.authorization).is_ok();
+    if trusted { Allow::ALL } else { Allow::NONE }
+}
+
+/// The answer to a `POST /token` whose body is no token.
+fn bad_token(out: &mut Response, e: FormError) -> Result<Then, core::fmt::Error> {
+    warn!("http: token change rejected: {e:?}");
+    status_line(out, "400 Bad Request", "text/plain")?;
+    out.write_str("bad token: 8 to 32 printable characters without spaces, or empty to clear\n")?;
+    Ok(Then::Close)
+}
+
+/// `POST /reload` and `POST /ap`: a reset of the kind `then`, for the
+/// token or the PIN the system page's visitor read off the panel,
+/// which `respond` has asked for.
+fn restart(out: &mut Response, what: &str, then: Then) -> Result<Then, core::fmt::Error> {
+    warn!("http: {what} requested");
+    status_line(out, "200 OK", "text/plain")?;
+    writeln!(out, "{what}")?;
+    Ok(then)
 }
 
 /// Build the response for one request with its body in hand.
 fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, core::fmt::Error> {
+    // A guarded route's body is parsed before its credentials are asked
+    // for, so a bad one costs a 400 and not the PIN.
+    if req.route == Route::Token
+        && let Err(e) = form::parse_token(body)
+    {
+        return bad_token(out, e);
+    }
+    if let Err(e) = cleared(req) {
+        warn!("http: {:?} refused: {}", req.route, e.text);
+        status_line(out, e.status, "text/plain")?;
+        writeln!(out, "{}", e.text)?;
+        return Ok(Then::Close);
+    }
     match req.route {
         Route::Setup => {
             status_line(out, "200 OK", "text/html; charset=utf-8")?;
@@ -629,24 +663,12 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
         }
         Route::Token => {
             // A new API token, with the PIN from the system page or the
-            // current token. The value is never logged or echoed. The
-            // body is parsed before the PIN is spent, so a bad one costs
-            // a 400 and not the PIN.
+            // current token, asked for above once this body had parsed.
+            // The value is never logged or echoed.
             let token = match form::parse_token(body) {
                 Ok(token) => token,
-                Err(e) => {
-                    warn!("http: token change rejected: {e:?}");
-                    status_line(out, "400 Bad Request", "text/plain")?;
-                    out.write_str("bad token: 8 to 32 printable characters without spaces, or empty to clear\n")?;
-                    return Ok(Then::Close);
-                }
+                Err(e) => return bad_token(out, e),
             };
-            if let Err(e) = auth::token_or_pin(req.authorization) {
-                warn!("http: token change refused: {}", e.text);
-                status_line(out, e.status, "text/plain")?;
-                writeln!(out, "{}", e.text)?;
-                return Ok(Then::Close);
-            }
             let set = !token.0.is_empty();
             // Cleared on purpose: the build's token must not come back at
             // the next boot.
@@ -664,12 +686,11 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
         }
         Route::ApiSet => {
             // Validate on a copy first so a bad pair changes nothing. The
-            // network and broker keys need the token, except on the access
-            // point, whose own password is the gate; the rest do not.
-            let trusted = net::mode() == Mode::AccessPoint || auth::token(req.authorization).is_ok();
+            // network and broker keys need the token (`keys`); the rest
+            // do not.
             let current = settings::get();
             let mut trial = current;
-            match form::apply(&mut trial, body, if trusted { Allow::ALL } else { Allow::NONE }) {
+            match form::apply(&mut trial, body, keys(req)) {
                 // A password and no network to use it on: saved, it
                 // would be a record that joins nothing. Only a request
                 // that made it so is refused, so a clock already there
@@ -701,10 +722,10 @@ fn respond(out: &mut Response, req: &Request<'_>, body: &[u8]) -> Result<Then, c
         // Into the access point: from a script with the token, the way
         // onto a bench without hands on the buttons, or from the system
         // page with the PIN.
-        Route::AccessPoint => return restart(out, req, "resetting into access point mode", Then::AccessPoint),
+        Route::AccessPoint => return restart(out, "resetting into access point mode", Then::AccessPoint),
         // A deliberate reset, which is also the way to test the carry:
         // no hold for a ringing alarm.
-        Route::Reload => return restart(out, req, "rebooting with the time carried over", Then::Reload),
+        Route::Reload => return restart(out, "rebooting with the time carried over", Then::Reload),
         // The bench's hangs, for trying the watchdog: watchdog.rs. No
         // route of `core`'s: no release has them.
         #[cfg(feature = "bench-hang")]
@@ -846,7 +867,7 @@ async fn upload(out: &mut Response, req: &Request<'_>, socket: &mut TcpSocket<'_
         Image(ota::Done),
         Clips(pack::Done),
     }
-    let result = match auth::token_or_pin(req.authorization) {
+    let result = match cleared(req) {
         Ok(()) if req.route == Route::ClipPack => pack::install(first, total, &mut body).await.map(Written::Clips),
         Ok(()) => ota::install(first, total, &mut body).await.map(Written::Image),
         Err(e) => {

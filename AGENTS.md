@@ -181,7 +181,8 @@ must keep.
   route that changes anything is a `POST`, and every request goes
   through `core::http::admit` before a route is acted on. A new route
   is a `Route` of `core::http::route`, with what it takes and asks
-  for, and its line in that module's tests.
+  for, and its line in that module's tests; its credentials are asked
+  for by `http::cleared` alone, from `Route::guard`.
 - A password or the token is never read back: the JSON has
   `password_set`, `token_set`, `mqtt_password_set`.
 - `ssid` and `password` are taken on `/api` only with the `Bearer`
