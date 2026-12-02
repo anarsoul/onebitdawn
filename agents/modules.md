@@ -275,7 +275,8 @@ command, looped or once, and stops within a note.
 - `Pins` is the two pins a sound can go out of, GPIO5 and GPIO20, and
   how each is driven and rests (`at_rest`, `rest`), and the
   amplifier's shutdown pin, GPIO10 (`amp_on`, `amp_off`, `amp_shut`
-  for the boot). The task turns the amplifier on before a melody that
+  for the boot); whether the amplifier is on is a field of it, which
+  goes with the pins. The task turns the amplifier on before a melody that
   goes to the line output (`amp_for`, with `AMP_WAKE` to come up) and
   off at a stop or the melody's own end; a tone or a clip that finds
   the output changed to the line turns it on itself. A tone goes to the
@@ -352,8 +353,11 @@ command, looped or once, and stops within a note.
 - The task is on the scan's interrupt executor so that Wi-Fi work on
   the thread executor cannot starve the ring. The buzzer task, whose
   LEDC driver is not `Send`, stays on the thread executor and asks
-  with `play`, lending the pin for the clip's length; `main.rs` makes
-  the second pin handle, its one `unsafe`.
+  with `play`, lending the pins for the clip's length: by value, in
+  the request and back with `DONE`, one for every `START` whatever
+  became of the sound, so there is one holder at a time and no second
+  handle. `ask` waits for the `DONE` on both ways out and must not be
+  dropped before it.
 - `Sampler` is I2S0's transmitter on GDMA channel 1, looping over a
   sixteen-descriptor ring. For a PCM clip or a module it is in PDM
   mode with the PCM-to-PDM converter: mono 16-bit samples in the ring,

@@ -49,8 +49,6 @@
 //! hardware RNG, so the setting passes through the display and the page
 //! handler unchanged and the log says which tune was drawn.
 
-use core::sync::atomic::{AtomicBool, Ordering};
-
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
@@ -75,11 +73,6 @@ use crate::watchdog;
 /// heard, too short if a sound's start is cut.
 const AMP_WAKE: Duration = Duration::from_millis(20);
 
-/// Whether the amplifier's shutdown pin is high, the amplifier on.
-/// Written by the buzzer task, and by the clip task while the buzzer
-/// task waits for it in `clip::play`: by turns, as the pins are used.
-static AMP_ON: AtomicBool = AtomicBool::new(false);
-
 /// The two pins a sound can go out of, and the amplifier's shutdown
 /// pin.
 pub struct Pins {
@@ -90,24 +83,14 @@ pub struct Pins {
     /// GPIO10, to the shutdown pin of the amplifier behind `line`:
     /// high is on, low is shut down.
     amp: AnyPin<'static>,
+    /// Whether a sound turned the amplifier on and none has shut it
+    /// down since. It goes with the pins, to the clip task and back.
+    amp_on: bool,
 }
 
 impl Pins {
     pub fn new(buzzer: AnyPin<'static>, line: AnyPin<'static>, amp: AnyPin<'static>) -> Self {
-        Self { buzzer, line, amp }
-    }
-
-    /// A second handle to both pins.
-    ///
-    /// # Safety
-    ///
-    /// The two holders must use the pins by turns.
-    pub unsafe fn clone_unchecked(&self) -> Self {
-        Self {
-            buzzer: unsafe { self.buzzer.clone_unchecked() },
-            line: unsafe { self.line.clone_unchecked() },
-            amp: unsafe { self.amp.clone_unchecked() },
-        }
+        Self { buzzer, line, amp, amp_on: false }
     }
 
     /// How the pin of `out` is driven.
@@ -140,7 +123,7 @@ impl Pins {
     /// the level after the `Output` is dropped.
     fn amp(&mut self, on: bool) {
         let _ = Output::new(self.amp.reborrow(), Level::from(on), OutputConfig::default());
-        AMP_ON.store(on, Ordering::Relaxed);
+        self.amp_on = on;
     }
 
     /// Shut the amplifier down whatever the pin was, for the boot of a
@@ -153,7 +136,7 @@ impl Pins {
     /// The amplifier on, for a sound on the line output. `true` if it
     /// was shut down, and so has yet to come up.
     pub fn amp_on(&mut self) -> bool {
-        let was_off = !AMP_ON.load(Ordering::Relaxed);
+        let was_off = !self.amp_on;
         if was_off {
             self.amp(true);
         }
@@ -163,7 +146,7 @@ impl Pins {
     /// The amplifier shut down, if a sound turned it on. A clock that
     /// never sounds on the line output never has the pin driven here.
     pub fn amp_off(&mut self) {
-        if AMP_ON.load(Ordering::Relaxed) {
+        if self.amp_on {
             self.amp(false);
         }
     }
@@ -252,10 +235,13 @@ fn resolve(index: usize, last: &mut Option<usize>, what: &str) -> Melody {
 /// clip asked to go `round` that is made to (`melody::clip_loops`) does
 /// not end by itself: it loops with no gap, as its tune is written to,
 /// until a command arrives.
-async fn play_once(ledc: &Ledc<'static>, pins: &mut Pins, on: &mut SoundPin, m: &Melody, round: bool) -> Option<Command> {
+///
+/// The pins are taken and given back: a clip, or the notes for the
+/// line output, is the clip task's to play, and the pins go there with
+/// the request and come back with its end (`clip::play`).
+async fn play_once(ledc: &Ledc<'static>, pins: Pins, on: &mut SoundPin, m: &Melody, round: bool) -> (Pins, Option<Command>) {
     if let Some(k) = m.clip {
-        // The clip task has the pins until this returns.
-        return clip::play(k, round && melody::clip_loops(k), &COMMAND).await;
+        return clip::play(k, round && melody::clip_loops(k), pins, &COMMAND).await;
     }
     // On the line output the notes are the clip task's too, as samples
     // at a level: LEDC's square wave is the pin from rail to rail, far
@@ -263,21 +249,24 @@ async fn play_once(ledc: &Ledc<'static>, pins: &mut Pins, on: &mut SoundPin, m: 
     // then LEDC, as a short pulse (`tone`), and an alarm that rings.
     if settings::get().output.tones() == SoundPin::Line && !watchdog::clips_suspect() {
         // LEDC is off the pin once the clip task has connected its own.
-        return clip::play_notes(m.notes, m.bpm, &COMMAND).await;
+        return clip::play_notes(m.notes, m.bpm, pins, &COMMAND).await;
     }
+    let mut pins = pins;
     for note in m.notes {
         let total = note.ms(m.bpm) as u64;
         let sounding = note.sounding_ms(m.bpm) as u64;
-        if sounding > 0
-            && let Either::Second(c) = select(tone(ledc, pins, on, note.hz, sounding), COMMAND.wait()).await
-        {
-            return Some(c);
+        if sounding > 0 {
+            // The tone's borrow of the pins ends with this statement.
+            let cut = select(tone(ledc, &mut pins, on, note.hz, sounding), COMMAND.wait()).await;
+            if let Either::Second(c) = cut {
+                return (pins, Some(c));
+            }
         }
         if let Either::Second(c) = select(Timer::after(Duration::from_millis(total - sounding)), COMMAND.wait()).await {
-            return Some(c);
+            return (pins, Some(c));
         }
     }
-    None
+    (pins, None)
 }
 
 /// The amplifier as `m` needs it, before its first sound: on, and
@@ -298,8 +287,9 @@ async fn amp_for(pins: &mut Pins, m: &Melody) {
     }
 }
 
-/// Owns the LEDC peripheral and the two pins, which it lends to the
-/// clip task for the length of a clip.
+/// Owns the LEDC peripheral and the sound pins, which it lends to the
+/// clip task for the length of a clip: by value, so that there is one
+/// holder at a time and no second handle to them.
 ///
 /// The LEDC channel keeps a shared borrow of its timer, so the timer cannot
 /// be retuned while the channel exists. Each tone therefore builds a fresh
@@ -327,7 +317,9 @@ pub async fn buzzer_task(ledc: Ledc<'static>, pins: Pins) -> ! {
             Command::Preview(i) => {
                 let m = resolve(i, &mut last_random, "preview");
                 amp_for(&mut pins, &m).await;
-                match play_once(&ledc, &mut pins, &mut on, &m, false).await {
+                let cut;
+                (pins, cut) = play_once(&ledc, pins, &mut on, &m, false).await;
+                match cut {
                     Some(c) => c,
                     None => {
                         pins.amp_off();
@@ -339,7 +331,9 @@ pub async fn buzzer_task(ledc: Ledc<'static>, pins: Pins) -> ! {
                 let m = resolve(i, &mut last_random, "ring");
                 amp_for(&mut pins, &m).await;
                 loop {
-                    if let Some(c) = play_once(&ledc, &mut pins, &mut on, &m, true).await {
+                    let cut;
+                    (pins, cut) = play_once(&ledc, pins, &mut on, &m, true).await;
+                    if let Some(c) = cut {
                         break c;
                     }
                     let gap = Timer::after(Duration::from_millis(m.repeat_gap_ms as u64));

@@ -264,13 +264,11 @@ async fn main(spawner: Spawner) -> ! {
     // ring has to be topped up every few tens of milliseconds, and on
     // the thread executor Wi-Fi work held that off long enough to be
     // heard as skips. The tones stay with the buzzer task here, whose
-    // LEDC driver is not `Send`.
-    // Safety: a second handle to the two sound pins. The clip task uses
-    // it only from a `clip::play` to its end, while the buzzer task, the
-    // other holder, waits in that call with LEDC silent on its pin.
-    let clip_pins = unsafe { sound_pins.clone_unchecked() };
+    // LEDC driver is not `Send`. The sound pins are the buzzer task's,
+    // which sends them to the clip task with each sound and has them
+    // back at its end (`clip::play`).
     let clip_hw = clip::Hardware { i2s: peripherals.I2S0, dma: peripherals.DMA_CH1 };
-    scan_spawner.spawn(clip::clip_task(clip_hw, clip_pins).expect("spawn clip"));
+    scan_spawner.spawn(clip::clip_task(clip_hw).expect("spawn clip"));
     spawner.spawn(buzzer::buzzer_task(Ledc::new(peripherals.LEDC), sound_pins).expect("spawn buzzer"));
     // The room sensors on the adapter: the NTC divider on GPIO0, the LDR
     // divider on GPIO1, both ADC1 (the converter that works with Wi-Fi on).

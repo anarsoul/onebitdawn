@@ -165,23 +165,29 @@ network over `/api` on the station, and a save of anything else,
 which must not reset. The `503` needs a clock with no `nvs`
 partition and is not owed.
 
-### The sound pins lent, not shared — priority 4 of the review's five, not built
+### The sound pins lent, not shared — priority 4 of the review's five; built 2026-12-01, not heard
 
 The buzzer task and the clip task each hold a `buzzer::Pins`, the
 second made by `unsafe clone_unchecked` in `main.rs`, used by turns
 by agreement; the amplifier's state is the static `AMP_ON`, with
 both as writers.
 
-The buzzer task owns the `Pins` and sends them in the clip task's
-`Request`; the clip task gives them back with `DONE`, on every way
-out of a clip (its end, a stop, a clip that cannot be played), and
-the amplifier's state becomes a field. To settle first: that `Pins`
-may cross from the thread executor to the interrupt one (`Send`),
-and what the buzzer task does if a `DONE` never comes, which today
-the watchdog ends.
+Built: the buzzer task owns the `Pins` and sends them in the clip
+task's `Request`; the clip task gives them back with `DONE`, one for
+every `START` (the sound's end, a stop, a clip that cannot be
+played), and the amplifier's state is a field of `Pins`. `main.rs`
+has no `unsafe` left and `clone_unchecked` is gone. `Pins` is
+`Send`. A `DONE` that never comes is as before: the buzzer task
+waits, and the watchdog, which expects the clip task from a sound's
+start, resets the clock. `clip::play` must not be dropped before it
+returns, or the pins stay with the clip task; its one caller awaits
+it outright. 8 bytes of the main stack (89 136 → 89 128), 520 bytes
+of flash.
 
-Owed: all of it; then a melody and a clip on each output, and the
-output changed under a melody.
+Owed, by ear on a clock with both outputs: a note melody and a clip
+on each, a clip cut short and another started at once, the alarm's
+repeats, the output changed under a melody, and the amplifier off
+after each.
 
 ### No statics in `core` — priority 5 of the review's five, not built
 

@@ -128,16 +128,26 @@ static DESCRIPTORS: ConstStaticCell<InternalMemory<[DmaDescriptor; SLOTS]>> =
 /// index, once or round and round; or a melody's notes, once, for the
 /// line output.
 #[derive(Clone, Copy)]
-enum Request {
+enum Ask {
     Clip(usize, bool),
     Notes(&'static [Note], u16),
 }
 
+/// A request and the sound pins to play it on: the buzzer task's,
+/// lent for the length of the sound. They are here, in `START`, or
+/// the clip task's, or on the way back in `DONE`: one holder at a
+/// time, and no second handle to a pin.
+struct Request {
+    ask: Ask,
+    pins: Pins,
+}
+
 /// From the buzzer task to the clip task: play this, and stop.
-/// And back: the sound has ended, the line released.
+/// And back: the sound has ended, the line released, the pins
+/// returned. One `DONE` for each `START`, whatever became of the sound.
 static START: Signal<CriticalSectionRawMutex, Request> = Signal::new();
 static STOP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-static DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static DONE: Signal<CriticalSectionRawMutex, Pins> = Signal::new();
 
 static BYTES: ConstStaticCell<InternalMemory<[u8; RING_BYTES]>> = ConstStaticCell::new(InternalMemory::new([0; RING_BYTES]));
 
@@ -221,51 +231,58 @@ pub fn converting() -> bool {
 /// or `looping`, round and round with no gap until cancelled.
 /// Returns early with what `cancel` was signalled with, the line
 /// released by then; `None` when the clip has ended, or could not be
-/// started. For the buzzer task, which must leave the pin alone until
-/// this returns.
-pub async fn play<T: Send>(index: usize, looping: bool, cancel: &Signal<CriticalSectionRawMutex, T>) -> Option<T> {
-    ask(Request::Clip(index, looping), cancel).await
+/// started. For the buzzer task, whose `pins` go to the clip task for
+/// as long as this takes and come back with the answer. Not to be
+/// dropped before it returns: the pins would stay with the clip task.
+pub async fn play<T: Send>(index: usize, looping: bool, pins: Pins, cancel: &Signal<CriticalSectionRawMutex, T>) -> (Pins, Option<T>) {
+    ask(Request { ask: Ask::Clip(index, looping), pins }, cancel).await
 }
 
 /// Play a melody's notes on the clip task, once, as samples through
 /// the chip's converter at the line output's level (`clip::Notes`):
 /// for the line output, where LEDC's square wave from rail to rail is
 /// far louder than any clip. Returns as `play` does.
-pub async fn play_notes<T: Send>(notes: &'static [Note], bpm: u16, cancel: &Signal<CriticalSectionRawMutex, T>) -> Option<T> {
-    ask(Request::Notes(notes, bpm), cancel).await
+pub async fn play_notes<T: Send>(
+    notes: &'static [Note],
+    bpm: u16,
+    pins: Pins,
+    cancel: &Signal<CriticalSectionRawMutex, T>,
+) -> (Pins, Option<T>) {
+    ask(Request { ask: Ask::Notes(notes, bpm), pins }, cancel).await
 }
 
-async fn ask<T: Send>(request: Request, cancel: &Signal<CriticalSectionRawMutex, T>) -> Option<T> {
+/// Every `START` is answered by one `DONE` and this waits for it on
+/// both ways out, so no `DONE` is ever left over from the sound before
+/// and none is cleared here: it would be the pins.
+async fn ask<T: Send>(request: Request, cancel: &Signal<CriticalSectionRawMutex, T>) -> (Pins, Option<T>) {
     STOP.reset();
-    DONE.reset();
     START.signal(request);
     match select(DONE.wait(), cancel.wait()).await {
-        Either::First(()) => None,
+        Either::First(pins) => (pins, None),
         Either::Second(c) => {
             STOP.signal(());
-            DONE.wait().await;
-            Some(c)
+            (DONE.wait().await, Some(c))
         }
     }
 }
 
-/// Plays the clips the buzzer task asks for. `pins` is a second handle
-/// to the buzzer task's pins, used only while a clip plays.
+/// Plays the clips the buzzer task asks for, on the pins that come
+/// with each request, which go back when the sound has ended.
 #[embassy_executor::task]
-pub async fn clip_task(hw: Hardware, pins: Pins) -> ! {
+pub async fn clip_task(hw: Hardware) -> ! {
     let mut sampler = Sampler::new(hw);
-    let mut pins = pins;
     loop {
         // The data and the note of where it is are taken in one step, with
         // no await between: `pack::install`, on the thread executor, takes
         // the pack out of the table and then waits for this to be clear
         // of it. Notes are the firmware's own and in no pack.
-        let sound = match START.wait().await {
-            Request::Clip(index, looping) => melody::clip_data(index).map(|data| {
+        let Request { ask, mut pins } = START.wait().await;
+        let sound = match ask {
+            Ask::Clip(index, looping) => melody::clip_data(index).map(|data| {
                 PLAYING.store(data.as_ptr() as usize, Ordering::Relaxed);
                 Sound::Clip { data, looping }
             }),
-            Request::Notes(notes, bpm) => Some(Sound::Notes { notes, bpm }),
+            Ask::Notes(notes, bpm) => Some(Sound::Notes { notes, bpm }),
         };
         if let Some(sound) = sound {
             // Watched from here to the sound's end; the loop that fills
@@ -275,7 +292,7 @@ pub async fn clip_task(hw: Hardware, pins: Pins) -> ! {
             watchdog::expect(Party::Clip, false);
             PLAYING.store(0, Ordering::Relaxed);
         }
-        DONE.signal(());
+        DONE.signal(pins);
     }
 }
 

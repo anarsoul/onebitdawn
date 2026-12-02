@@ -114,9 +114,7 @@ it, and the ringing edges are the display's, which makes them:
   and MQTT counts, the clip task's flag for a clip on the PDM
   converter, which the sensor task holds the thermometer by) with a single writer each; the target has no
   atomic read-modify-write, so anything with two writers is behind a
-  critical section. The one exception is the amplifier's state
-  (`buzzer::Pins`), written by the buzzer task and the clip task,
-  which hold the sound pins by turns.
+  critical section.
 
 ## Display path
 
@@ -191,7 +189,9 @@ clip task raises it only for an output changed under a melody.
   starts or that it is off) are the clip's own, read from its header,
   so one firmware plays a pack made for the buzzer or for a speaker.
 
-For a clip the buzzer task lends the pin to `clip_task`, which runs
+For a clip the buzzer task lends the sound pins to `clip_task`, by
+value in the request and back when the sound has ended, so they have
+one holder at a time. The clip task runs
 I2S0 over a sixteen-slot DMA ring: 16-bit samples into the
 chip's PCM-to-PDM converter, or raw line bits for a beeper clip on
 the buzzer's pin (on the line output it is samples too, at the notes'
