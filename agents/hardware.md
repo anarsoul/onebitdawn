@@ -54,30 +54,54 @@ The bit rate:
   driver refuses at this rate. A stock buzzer has not been heard at
   128 bits and 31 250 Hz.
 - Measured at GPIO5 itself on test-clock (speaker mod, 4 Mbit/s;
-  2026-12-06, a 6022BE at x10 with its Hi-res filter, one capture of
-  10 000 samples a figure, harmonics 2 to 10 fitted up to 20 kHz):
-  the pin rests at 3.61 V, and a sine of -0.5 dB of full scale is
-  2.17 V peak to peak about 2.19 V, 0.77 V RMS. Its harmonics are at
-  the capture's floor, -55 to -62 dBc each: THD 0.31 % at 250 Hz,
-  0.34 % at 1 kHz, 0.45 % at 4 kHz (the second harmonic at -48 dBc,
-  the one clear of the floor), so each is an upper bound; 0.86 %
-  under a 1 kHz sine at -12 dB, the floor being as much nearer. The
-  noise from 20 Hz to 20 kHz is 18 to 28 mV RMS under any of them and
-  2 mV with nothing playing, whatever the level.
+  2026-12-07, a 6022BE at x10 with rusty6022's Hi-res filter, two
+  captures a figure, harmonics 2 to 10 fitted up to 20 kHz over
+  10 000 samples; the program's own `thd` agrees to 0.02 % and its
+  spectrum of 20 000 samples to 1 dB): the pin rests at 3.75 V, and
+  a sine of -0.5 dB of full scale is 2.20 V peak to peak about
+  2.34 V, 0.755 V RMS. Its harmonics are the even ones, alike at
+  250 Hz, 1 kHz and 4 kHz and from 50 kS/s to 1 MS/s: the second at
+  -49 dBc, the fourth at -61, the sixth at -70, the odd ones at the
+  floor, under -72. THD 0.36 % at 250 Hz, 0.39 % at 1 kHz, 0.37 % at
+  4 kHz; under a 1 kHz sine at -12 dB the second is at -57 to
+  -60 dBc and THD 0.13 to 0.17 %. They are the pin's, not the
+  scope's: the same at 0.5 and 1 V a division, and at three places on
+  the screen (at 2 V a division, the
+  sine some 28 steps of the converter, the scope adds its own: the
+  second at -45 dBc). The noise from 20 Hz to 20 kHz is 2 mV RMS
+  under any of them and with nothing playing, which is the scope's
+  floor: the sine is 52 dB over it at least. Over the capture's
+  whole band it grows with the sample rate (THD and noise 0.8 % at
+  200 kS/s, 12 % at 500 kS/s, 27 % at 1 MS/s): the converter's
+  shaped noise, over the audio band.
 - The same on GPIO20 with `output` at `line` (8 Mbit/s, the pin
-  push-pull with nothing on it, three captures a figure): the pin
-  rests at 0.03 V, the sine is 2.40 V peak to peak about 1.59 V,
-  0.85 V RMS; THD 0.38 to 0.47 % at 250 Hz, 0.21 to 0.24 % at 1 kHz,
-  0.21 to 0.30 % at 4 kHz, 0.6 to 1.2 % at -12 dB, all at the floor
-  again. The noise is the same 17 to 21 mV RMS as on GPIO5 at the
-  same time base, and 60 mV at the 250 Hz sine's slower one
-  (50 kS/s): it goes with the scope's sample rate and not with the
-  pin, so it is the scope folding the bits' noise down (it has no
-  filter before its converter), and neither pin's figure is the
-  hiss. What the scope does tell: no harmonic over about -50 dBc at
-  either pin, and GPIO5 no worse than the bare converter. The hiss a
-  speaker has on the S8550 is past the pin, at the collector, and
-  wants an analogue low-pass before the probe to be measured.
+  push-pull, the day after): the pin rests at 0.16 V, the sine is
+  2.43 V peak to peak about 1.73 V, 0.85 V RMS. Here the third
+  harmonic is there with the second, both lower than GPIO5's second:
+  the second at -52 to -55 dBc, the third at -57 to -61, the fourth
+  under -66, alike at the three frequencies, at 0.5 and 1 V a
+  division and at three places on the screen. THD 0.21 to 0.27 %
+  at 250 Hz, 1 kHz and 4 kHz, and 0.15 to 0.25 % at -12 dB, where
+  the harmonics are at the floor. The noise from 20 Hz to 20 kHz is
+  4 to 9 mV RMS under a sine and 1.5 mV with nothing playing: an
+  upper bound and not the pin's. The scope's converter samples at
+  30 MS/s with nothing before it, the bits' edges reach well past
+  its 15 MHz, and what they have within 20 kHz of 30 MHz (7.5 times
+  the bit rate at 4 Mbit/s, 3.75 times at 8 Mbit/s: between the
+  stream's images either way, where its shaped noise is) lands in
+  the audio band, which no filter after the converter undoes. The
+  harmonics are not touched by it: the sine's images are at
+  multiples of the bit rate and fold to megahertz.
+- The day before (2026-12-06), with the program's older filter and
+  one capture of 10 000 samples a figure, the harmonics of both
+  pins were at a floor of -55 to -62 dBc and the noise under a sine
+  read 17 to 28 mV, 60 mV at 50 kS/s: the scope folding the bits'
+  noise down, which the newer filter all but ends. GPIO5 read
+  3.61 V at rest then and its sine 2.19 V about its middle, GPIO20
+  0.03 V and 1.59 V; why they differ is not known.
+- Neither pin's figure is the hiss. The hiss a speaker has on the
+  S8550 is past the pin, at the collector, and wants an analogue
+  low-pass before the probe to be measured.
 - The pack was `packs/thd-speaker.bin`: sines as `.wav` with
   `rate=31250,highpass=1,passes=0,drive=0`, the quiet one behind a
   single full-scale sample so that the peak's normalising leaves its
