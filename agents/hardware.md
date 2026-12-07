@@ -57,9 +57,9 @@ The bit rate:
   2026-12-07, a 6022BE at x10 with rusty6022's Hi-res filter, two
   captures a figure, harmonics 2 to 10 fitted up to 20 kHz over
   10 000 samples; the program's own `thd` agrees to 0.02 % and its
-  spectrum of 20 000 samples to 1 dB): the pin rests at 3.61 V, and
+  spectrum of 20 000 samples to 1 dB): the pin rests at 3.58 V, and
   a sine of -0.5 dB of full scale is 2.20 V peak to peak about
-  2.21 V, 0.755 V RMS. Its harmonics are the even ones, alike at
+  2.17 V, 0.755 V RMS. Its harmonics are the even ones, alike at
   250 Hz, 1 kHz and 4 kHz and from 50 kS/s to 1 MS/s: the second at
   -49 dBc, the fourth at -61, the sixth at -70, the odd ones at the
   floor, under -72. THD 0.36 % at 250 Hz, 0.39 % at 1 kHz, 0.37 % at
@@ -76,8 +76,8 @@ The bit rate:
   200 kS/s, 12 % at 500 kS/s, 27 % at 1 MS/s): the converter's
   shaped noise, over the audio band.
 - The same on GPIO20 with `output` at `line` (8 Mbit/s, the pin
-  push-pull, the day after): the pin rests at 0.03 V, the sine is
-  2.43 V peak to peak about 1.60 V, 0.85 V RMS. Here the third
+  push-pull, the day after): the pin rests at 0.00 V, the sine is
+  2.43 V peak to peak about 1.56 V, 0.85 V RMS. Here the third
   harmonic is there with the second, both lower than GPIO5's second:
   the second at -52 to -55 dBc, the third at -57 to -61, the fourth
   under -66, alike at the three frequencies, at 0.5 and 1 V a
@@ -98,12 +98,13 @@ The bit rate:
   pins were at a floor of -55 to -62 dBc and the noise under a sine
   read 17 to 28 mV, 60 mV at 50 kS/s: the scope folding the bits'
   noise down, which the newer filter all but ends.
-- The levels above are those with the scope's converter under
-  30 MS/s. At 30 MS/s, which the newer filter has it at, this scope
-  reads 0.12 to 0.14 V more at x10 and 1 V a division: its converter
-  is a step higher there and its factory calibration for that rate
-  two steps lower (rusty6022's `PLAN.md`, 2026-12-07). `adc_rate_hz`
-  of 24000000 has the right ones.
+- The levels above are with the scope's zero found by rusty6022
+  (`Calibrate zero`, the probe shorted, 2026-12-07): GPIO5's
+  measured so, at 30, 24 and 16 MS/s alike to 7 mV; GPIO20's are
+  what was read less what the scope was off by. Its factory
+  calibration read 0.04 V more under 30 MS/s and 0.16 V more at
+  30 MS/s, at x10 and 1 V a division: the 3.75 V and 3.61 V this
+  pin had at rest before.
 - The harmonics at 30 MS/s are in part the scope's. GPIO5 again
   with the converter at 24 and 16 MS/s (2026-12-07, 200 kS/s, three
   captures each): the second at -57 dBc, the fourth at -70, the odd
