@@ -57,16 +57,17 @@ The bit rate:
   2026-12-07, a 6022BE at x10 with rusty6022's Hi-res filter, two
   captures a figure, harmonics 2 to 10 fitted up to 20 kHz over
   10 000 samples; the program's own `thd` agrees to 0.02 % and its
-  spectrum of 20 000 samples to 1 dB): the pin rests at 3.75 V, and
+  spectrum of 20 000 samples to 1 dB): the pin rests at 3.61 V, and
   a sine of -0.5 dB of full scale is 2.20 V peak to peak about
-  2.34 V, 0.755 V RMS. Its harmonics are the even ones, alike at
+  2.21 V, 0.755 V RMS. Its harmonics are the even ones, alike at
   250 Hz, 1 kHz and 4 kHz and from 50 kS/s to 1 MS/s: the second at
   -49 dBc, the fourth at -61, the sixth at -70, the odd ones at the
   floor, under -72. THD 0.36 % at 250 Hz, 0.39 % at 1 kHz, 0.37 % at
   4 kHz; under a 1 kHz sine at -12 dB the second is at -57 to
-  -60 dBc and THD 0.13 to 0.17 %. They are the pin's, not the
-  scope's: the same at 0.5 and 1 V a division, and at three places on
-  the screen (at 2 V a division, the
+  -60 dBc and THD 0.13 to 0.17 %. They are not of the scope's
+  scale or of the place on the screen, the same at 0.5 and 1 V a
+  division and at three places, but of its converter's rate they are,
+  below (at 2 V a division, the
   sine some 28 steps of the converter, the scope adds its own: the
   second at -45 dBc). The noise from 20 Hz to 20 kHz is 2 mV RMS
   under any of them and with nothing playing, which is the scope's
@@ -75,8 +76,8 @@ The bit rate:
   200 kS/s, 12 % at 500 kS/s, 27 % at 1 MS/s): the converter's
   shaped noise, over the audio band.
 - The same on GPIO20 with `output` at `line` (8 Mbit/s, the pin
-  push-pull, the day after): the pin rests at 0.16 V, the sine is
-  2.43 V peak to peak about 1.73 V, 0.85 V RMS. Here the third
+  push-pull, the day after): the pin rests at 0.03 V, the sine is
+  2.43 V peak to peak about 1.60 V, 0.85 V RMS. Here the third
   harmonic is there with the second, both lower than GPIO5's second:
   the second at -52 to -55 dBc, the third at -57 to -61, the fourth
   under -66, alike at the three frequencies, at 0.5 and 1 V a
@@ -96,9 +97,31 @@ The bit rate:
   one capture of 10 000 samples a figure, the harmonics of both
   pins were at a floor of -55 to -62 dBc and the noise under a sine
   read 17 to 28 mV, 60 mV at 50 kS/s: the scope folding the bits'
-  noise down, which the newer filter all but ends. GPIO5 read
-  3.61 V at rest then and its sine 2.19 V about its middle, GPIO20
-  0.03 V and 1.59 V; why they differ is not known.
+  noise down, which the newer filter all but ends.
+- The levels above are those with the scope's converter under
+  30 MS/s. At 30 MS/s, which the newer filter has it at, this scope
+  reads 0.12 to 0.14 V more at x10 and 1 V a division: its converter
+  is a step higher there and its factory calibration for that rate
+  two steps lower (rusty6022's `PLAN.md`, 2026-12-07). `adc_rate_hz`
+  of 24000000 has the right ones.
+- The harmonics at 30 MS/s are in part the scope's. GPIO5 again
+  with the converter at 24 and 16 MS/s (2026-12-07, 200 kS/s, three
+  captures each): the second at -57 dBc, the fourth at -70, the odd
+  ones under -70, THD 0.15 %, alike at both; at 30 MS/s the same
+  minute the second at -49.5, the third at -58, the fifth at -63,
+  THD 0.36 %. The noise from 20 Hz to 20 kHz is not less for it:
+  1.8 mV under the sine at 30 MS/s, 2.2 at 24, 3.5 at 16, and 2 mV
+  at rest at all three. GPIO20 has not been measured so: its second
+  and third at 30 MS/s may be the scope's as well, and whether its
+  4 to 9 mV fall at 24 MS/s, three times its bit rate, is owed.
+- Why GPIO5's are the even ones, likely: the pin is open-drain, its
+  rising edge passive (R5 through Q1's base, clamped by the BAT42)
+  and its falling edge driven, so every pair of edges is off by the
+  same little time. A sigma-delta stream has most edges about
+  mid-scale and fewer towards the ends, alike on both sides: the
+  error is an even function of the level. It falls with the level as
+  a square would, which the second at -12 dB bears out. GPIO20 is
+  push-pull, its edges nearly alike.
 - Neither pin's figure is the hiss. The hiss a speaker has on the
   S8550 is past the pin, at the collector, and wants an analogue
   low-pass before the probe to be measured.
