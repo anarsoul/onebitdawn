@@ -85,14 +85,9 @@ The bit rate:
   at 250 Hz, 1 kHz and 4 kHz, and 0.15 to 0.25 % at -12 dB, where
   the harmonics are at the floor. The noise from 20 Hz to 20 kHz is
   4 to 9 mV RMS under a sine and 1.5 mV with nothing playing: an
-  upper bound and not the pin's. The scope's converter samples at
-  30 MS/s with nothing before it, the bits' edges reach well past
-  its 15 MHz, and what they have within 20 kHz of 30 MHz (7.5 times
-  the bit rate at 4 Mbit/s, 3.75 times at 8 Mbit/s: between the
-  stream's images either way, where its shaped noise is) lands in
-  the audio band, which no filter after the converter undoes. The
-  harmonics are not touched by it: the sine's images are at
-  multiples of the bit rate and fold to megahertz.
+  upper bound and not the pin's, but not of what the bits have near
+  30 MHz, as was thought: it is the same with the converter at 24
+  and 16 MS/s, below.
 - The day before (2026-12-06), with the program's older filter and
   one capture of 10 000 samples a figure, the harmonics of both
   pins were at a floor of -55 to -62 dBc and the noise under a sine
@@ -112,9 +107,19 @@ The bit rate:
   minute the second at -49.5, the third at -58, the fifth at -63,
   THD 0.36 %. The noise from 20 Hz to 20 kHz is not less for it:
   1.8 mV under the sine at 30 MS/s, 2.2 at 24, 3.5 at 16, and 2 mV
-  at rest at all three. GPIO20 has not been measured so: its second
-  and third at 30 MS/s may be the scope's as well, and whether its
-  4 to 9 mV fall at 24 MS/s, three times its bit rate, is owed.
+  at rest at all three. 
+- GPIO20 so (2026-12-07, 1 kHz, 200 kS/s, eight captures a rate,
+  the scope's zero found): at 24 and 16 MS/s, three and two times
+  its bit rate, the second is under -64 dBc and the third stays, at
+  -58 to -64, THD 0.08 to 0.15 %; at 30 MS/s the second at -52 to
+  -55 and the third at -58 to -60, THD 0.22 to 0.28 %. The second
+  at 30 MS/s is the scope's, the third the pin's or the stream's.
+  The noise under the sine is 3 to 9 mV at all three, 5 to 6 mV in
+  the middle, from one capture to the next more than from one rate
+  to another; at rest 0.7 mV at 24 and 16 MS/s and 1.2 mV at
+  30 MS/s, where the pin is at 0.00 V. So it is not what folds from
+  30 MHz. It is there only with edges to sample: the scope's clock
+  against the bits', or the pin's own; not told apart yet.
 - Why GPIO5's are the even ones, likely: the pin is open-drain, its
   rising edge passive (R5 through Q1's base, clamped by the BAT42)
   and its falling edge driven, so every pair of edges is off by the
