@@ -53,6 +53,36 @@ The bit rate:
   regular pattern with nothing to bring down. 64 bits a sample the
   driver refuses at this rate. A stock buzzer has not been heard at
   128 bits and 31 250 Hz.
+- Measured at GPIO5 itself on test-clock (speaker mod, 4 Mbit/s;
+  2026-12-06, a 6022BE at x10 with its Hi-res filter, one capture of
+  10 000 samples a figure, harmonics 2 to 10 fitted up to 20 kHz):
+  the pin rests at 3.61 V, and a sine of -0.5 dB of full scale is
+  2.17 V peak to peak about 2.19 V, 0.77 V RMS. Its harmonics are at
+  the capture's floor, -55 to -62 dBc each: THD 0.31 % at 250 Hz,
+  0.34 % at 1 kHz, 0.45 % at 4 kHz (the second harmonic at -48 dBc,
+  the one clear of the floor), so each is an upper bound; 0.86 %
+  under a 1 kHz sine at -12 dB, the floor being as much nearer. The
+  noise from 20 Hz to 20 kHz is 18 to 28 mV RMS under any of them and
+  2 mV with nothing playing, whatever the level.
+- The same on GPIO20 with `output` at `line` (8 Mbit/s, the pin
+  push-pull with nothing on it, three captures a figure): the pin
+  rests at 0.03 V, the sine is 2.40 V peak to peak about 1.59 V,
+  0.85 V RMS; THD 0.38 to 0.47 % at 250 Hz, 0.21 to 0.24 % at 1 kHz,
+  0.21 to 0.30 % at 4 kHz, 0.6 to 1.2 % at -12 dB, all at the floor
+  again. The noise is the same 17 to 21 mV RMS as on GPIO5 at the
+  same time base, and 60 mV at the 250 Hz sine's slower one
+  (50 kS/s): it goes with the scope's sample rate and not with the
+  pin, so it is the scope folding the bits' noise down (it has no
+  filter before its converter), and neither pin's figure is the
+  hiss. What the scope does tell: no harmonic over about -50 dBc at
+  either pin, and GPIO5 no worse than the bare converter. The hiss a
+  speaker has on the S8550 is past the pin, at the collector, and
+  wants an analogue low-pass before the probe to be measured.
+- The pack was `packs/thd-speaker.bin`: sines as `.wav` with
+  `rate=31250,highpass=1,passes=0,drive=0`, the quiet one behind a
+  single full-scale sample so that the peak's normalising leaves its
+  level. A clip of 7 s is over before an agent's next tool call: the
+  time base, the `/play` and the captures went in one script.
 - At 2.048 Mbit/s (16 kHz, `CLIP_PDM_BITS=128`) on white-clock
   (flyback diode, R5 at 5.1 k) it was cleaner than the software
   sigma-delta at 1 Mbit/s (2026-11-13), which was taken out on
