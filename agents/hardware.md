@@ -135,9 +135,10 @@ The bit rate:
   2026-12-09, the same pack and scope, x10 at 2 V a division; at 1 V
   it clips). The bits at 30 MS/s: on, the collector jumps to some
   4.5 V and sags towards 3 V within a bit or two; off, it goes to
-  -2.5 to -4 V, the coil's current in the diode, and is back at 0 V
-  in some 2.5 µs, so the current stops between far pulses and what a
-  bit adds depends on the bits before it. An on pulse of one to
+  -2.5 to -4 V, the diode's 0.75 V and what the coil's current drops
+  in RS, and is back at 0 V in some 2.5 µs, so the current stops
+  between far pulses and what a bit adds depends on the bits before
+  it. An on pulse of one to
   three bits is some 25 ns longer than its bits and an off pulse 20
   to 70 ns shorter (a threshold of 0.75 V, a sample being 33 ns):
   the slower turning off, seen. In the audio band (Hi-res, 200 kS/s,
@@ -148,7 +149,22 @@ The bit rate:
   and fourth at -39: nine times the pin's, and the same within 0.6 %
   at 16, 24 and 30 MS/s. Under the 1 kHz sine at -12 dB 0.083 V RMS
   and THD about 1 %, the second at -40.
-- The hiss is still not measured there. The noise from 20 Hz to
+- At Q1's collector, before RS (25 Ω on test-clock, measured; the
+  same day and way): the bits are clean, 4.65 V on and -0.75 V off,
+  D1, then 0 V once the current has stopped. With the threshold half
+  way an on pulse of one to three bits is 35 ns longer than its bits,
+  one of seven 17 ns, and an off pulse 25 to 75 ns shorter. Under
+  the sine of -0.5 dB the mean is 2.25 V and the sine 1.279 V RMS at
+  250 Hz, 1.286 at 1 kHz, 1.317 at 4 kHz; THD 2.7 to 2.9 %, the
+  second at -32 to -33 dBc, the fourth at -39, the third at -50
+  where the speaker's reads -39, which one probe and this scope do
+  not settle. At -12 dB 0.317 V RMS and about 1 %. By RS and the
+  two: 68 mA of mean current under a sine, the speaker 8.2 Ω at DC
+  and 8.5, 8.6 and 9.2 Ω at the three frequencies (the magnitudes
+  taken as in phase), 38 mA RMS in it and 12.5 mW of sound's power,
+  with 38 mW of the mean current's; RS has 0.15 W, the 5 V 0.34 W.
+- The hiss is still not measured there, nor at the collector (14 mV
+  at 24 MS/s and 8 at 30). The noise from 20 Hz to
   20 kHz under the sine reads 52 mV with the scope's converter at
   16 MS/s, 11.6 at 24 and 3.7 at 30 (70, 15 and 4.5 under the quiet
   one; 2.7 mV at rest): the scope folding edges of 8 V, not the
