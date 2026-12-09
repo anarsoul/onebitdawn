@@ -46,8 +46,8 @@ The bit rate:
   mod), hisses under any sound, pure sines of 250 Hz and 1 kHz too,
   and a clip of zeros much less; at 128 bits a sample there is less of
   it than at 256 (the user's ear on test-clock, 2026-11-20), and the
-  same clips on the line output's amplifier have none. Reasoned, not
-  seen on a scope: the transistor turns off more slowly than it turns
+  same clips on the line output's amplifier have none. Reasoned (the
+  edges were seen on a scope since, below, the noise not): the transistor turns off more slowly than it turns
   on, the line's level then goes with the bits' pattern, and the
   converter's noise comes down from over the audio band; zeros make a
   regular pattern with nothing to bring down. 64 bits a sample the
@@ -131,6 +131,29 @@ The bit rate:
 - Neither pin's figure is the hiss. The hiss a speaker has on the
   S8550 is past the pin, at the collector, and wants an analogue
   low-pass before the probe to be measured.
+- Across the speaker itself on test-clock (collector to ground,
+  2026-12-09, the same pack and scope, x10 at 2 V a division; at 1 V
+  it clips). The bits at 30 MS/s: on, the collector jumps to some
+  4.5 V and sags towards 3 V within a bit or two; off, it goes to
+  -2.5 to -4 V, the coil's current in the diode, and is back at 0 V
+  in some 2.5 µs, so the current stops between far pulses and what a
+  bit adds depends on the bits before it. An on pulse of one to
+  three bits is some 25 ns longer than its bits and an off pulse 20
+  to 70 ns shorter (a threshold of 0.75 V, a sample being 33 ns):
+  the slower turning off, seen. In the audio band (Hi-res, 200 kS/s,
+  harmonics 2 to 10 fitted): at rest 0 V; under a sine of -0.5 dB
+  the mean is 0.56 V and the sine 0.324 V RMS at 250 Hz, 0.329 at
+  1 kHz, 0.354 at 4 kHz, about 1.0 V peak to peak, 13 to 16 mW in
+  8 Ω. THD 3.4 %, 3.3 % and 3.2 %, the second at -31 dBc, the third
+  and fourth at -39: nine times the pin's, and the same within 0.6 %
+  at 16, 24 and 30 MS/s. Under the 1 kHz sine at -12 dB 0.083 V RMS
+  and THD about 1 %, the second at -40.
+- The hiss is still not measured there. The noise from 20 Hz to
+  20 kHz under the sine reads 52 mV with the scope's converter at
+  16 MS/s, 11.6 at 24 and 3.7 at 30 (70, 15 and 4.5 under the quiet
+  one; 2.7 mV at rest): the scope folding edges of 8 V, not the
+  stage. What the stage adds is under 3.7 mV, 39 dB below the sine,
+  and by how much only a low-pass before the probe will say.
 - The pack was `packs/thd-speaker.bin`: sines as `.wav` with
   `rate=31250,highpass=1,passes=0,drive=0`, the quiet one behind a
   single full-scale sample so that the peak's normalising leaves its
