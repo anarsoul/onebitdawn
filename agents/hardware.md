@@ -493,6 +493,37 @@ only after 10 s.
 - embassy-net does not wake its runner on a config change. `net::poke`
   (a throwaway UDP bind) does, and must follow any `set_config_v4`.
 
+## The key's derivation at a connect
+
+The first join of a WPA2 network after a reset holds the thread
+executor for one stretch of 0.85 s, between the driver's scan and its `connected`:
+the driver derives the key from the passphrase (PBKDF2, 4096 rounds
+of HMAC-SHA1, in the blob's supplicant) in its own task, above the
+main thread.
+
+- 846 to 850 ms on test-clock (2026-12-10), with esp-radio
+  1.0.0-beta.1 and 1.0.0-rc.0 alike, by a task that ticked every 5 ms
+  and said when it was late.
+- The display, the buttons and the pages stand still for it. The
+  scan is the hardware's and the clip task is on the interrupt
+  executor: the panel and a ring go on.
+- The heartbeat's longest feed gap is that stretch seen through the
+  feeder's one-second tick: 1.2 to 1.5 s, as the two meet. A gap of
+  that size at a connect is this and nothing else.
+- A password of exactly 64 characters is taken as the key in hex and
+  nothing is derived (the IDF's `wpa_set_passphrase`,
+  `rsn_supp/wpa.c`): tried, no stretch over 20 ms and connected
+  0.84 s sooner. Neither esp-radio nor the IDF's headers document
+  it, and WPA3 needs the passphrase itself.
+- Once a boot: the driver keeps the key. Four joins after a
+  disconnect the clock asked for had no stretch over 20 ms, two with
+  the configuration given to the driver again, as the clock does
+  before every connect, and two with it left alone (2026-12-10). A
+  disconnect of the access point's doing was not tried.
+
+Left as it is (the user, 2026-12-10) for want of a public way in
+esp-radio to hand the key over; `PLAN.md` has what a fix would be.
+
 ## Flash
 
 Writes run with interrupts off, so the scan stalls: a record write is

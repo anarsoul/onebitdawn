@@ -35,6 +35,31 @@ so far. `ARCHITECTURE.md` is the firmware as it is.
 
 ## Planned, not built
 
+### The station's connect holds the thread executor 0.85 s — found 2026-12-10 on test-clock; left as it is until esp-radio has a public way
+
+The first join of a WPA2 network after a reset holds the thread
+executor 0.85 s while the driver derives the key from the
+passphrase, once a boot (a join after a disconnect has the key
+already); the same before
+esp-hal 1.3, and what the heartbeat's feed gap of 1.2 to 1.5 s is.
+The measurements and what stands still for it are in
+`agents/hardware.md`, "The key's derivation at a connect".
+
+Decided: nothing is changed while the only way to hand the driver a
+key is the undocumented one, a password of 64 hex digits. What a fix
+would be, when esp-radio has an API for the key or documents that
+one:
+
+- derive the key once, when the network is saved, in steps that
+  give the executor back, with the PBKDF2 in `core/` under test;
+  keep it in the record, a field appended, beside the passphrase,
+  and hand the driver the key. A record without it, or a network
+  changed, derives it again; a rolled-back image reads the
+  passphrase as before. WPA3 keeps the passphrase.
+
+Giving the driver its configuration again before a connect is not
+what derives the key: tried, it makes no difference.
+
 ### The predicted samples' code built for speed, a function at a time — put off 2026-11-23
 
 `core` at `opt-level` 3 makes clips with predicted samples 7 to 8 %
@@ -1557,21 +1582,13 @@ longest, no ping of 20 lost; no underrun, no stray position; the
 heap's free figure 53 572 bytes as before the change.
 
 The feed gap, which read 1415 to 1499 ms on these builds against
-1180 in the soak of 2026-11-19, is not the logger's and not the
-load's. Two runs of ten minutes on test-clock with every gap over
-1050 ms logged (idle, requests, a clip, both, saves), this build and
-the one before esp-hal 1.3: each has one gap, at the station's
-connect some 5.5 s after the reset, 1499 ms on this and 1262 ms on
-the older; nothing under load on either. So the thread executor is
-held about half a second while the driver joins, a quarter second
-more with esp-radio 1.0.0-rc.0 than with beta.1; what in the join
-holds it was not looked for. A gateway probe failed once in each
-run, under the requests, on the older build as well.
+1180 in the soak of 2026-11-19, is not the logger's, the load's or
+the update's: see "The station's connect holds the thread executor"
+under the plans. A gateway probe failed once in each ten-minute run
+under requests, on the build before esp-hal 1.3 as well.
 
 Owed: a clock with no USB host at all (the installed ones), which
-is the same path as no reader by the driver's account; a soak;
-what holds the thread executor at the connect, if half a second
-there matters.
+is the same path as no reader by the driver's account; a soak.
 
 ## Checks still owed
 
