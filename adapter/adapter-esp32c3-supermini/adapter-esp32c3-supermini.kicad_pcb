@@ -301,7 +301,7 @@
 				)
 			)
 		)
-		(property "Value" "ESP32-C3_Zero"
+		(property "Value" "ESP32-C3_SuperMini"
 			(at 0.508 -4.312 90)
 			(layer "F.SilkS")
 			(uuid "da9249f5-87e9-495e-9074-19272053371e")

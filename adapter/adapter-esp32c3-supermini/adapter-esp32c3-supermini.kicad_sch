@@ -3454,7 +3454,7 @@
 				)
 			)
 		)
-		(property "Value" "ESP32-C3_Zero"
+		(property "Value" "ESP32-C3_SuperMini"
 			(at 121.285 76.327 0)
 			(show_name no)
 			(do_not_autoplace no)
