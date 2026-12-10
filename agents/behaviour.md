@@ -65,7 +65,7 @@ record wins over a later build's constants.
 - Every log line carries the uptime in ms.
 - For a network debugging run set
   `ESP_LOG='info,embassy_net=debug,esp_radio=debug'` on the command
-  line (it overrides the config, and esp-println compiles the filter
+  line (it overrides the config, and esp-log compiles the filter
   in); the extra lines are DHCP state and driver events, not packets.
 - `scripts/watch-clock.sh <ip>` sends a 498-byte ping (the largest the
   clock answers, see the MTU in `agents/sizes.md`) and fetches `/api`

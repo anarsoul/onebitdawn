@@ -60,11 +60,11 @@ pub extern "Rust" fn custom_halt() -> ! {
     esp_hal::system::software_reset()
 }
 
-/// Stamp every log line with the uptime in milliseconds (esp-println's
+/// Stamp every log line with the uptime in milliseconds (esp-log's
 /// `timestamp` feature), so a capture is a timeline on its own. Read
 /// straight from the system timer, which runs from before `esp_hal::init`.
 #[unsafe(no_mangle)]
-pub extern "Rust" fn _esp_println_timestamp() -> u64 {
+pub extern "Rust" fn _esp_log_timestamp() -> u64 {
     esp_hal::time::Instant::now().duration_since_epoch().as_millis()
 }
 
@@ -90,10 +90,10 @@ fn display_wire(pin: impl esp_hal::gpio::Pin + 'static) -> Flex<'static> {
 async fn main(spawner: Spawner) -> ! {
     #[cfg(feature = "stack-watch")]
     onebitdawn::stack::paint();
-    esp_println::logger::init_logger_from_env();
-
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
+    // The log, on the USB port, filtered by `ESP_LOG` at build time.
+    esp_log::init_usb!(peripherals);
     // The watchdog's timer, which `init` has just turned off, before
     // anything can hang: a minute, far longer than the boot, so nothing
     // feeds it until its task runs.

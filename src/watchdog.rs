@@ -186,7 +186,8 @@ impl fmt::Display for Report {
 ///   `irq` on the interrupt executor, `cs` inside a critical section
 ///   (the three the hardware's timer ends); `display` and `clip` park
 ///   that task on an await at its next pass (the feeder's to find; the
-///   clip task only while a clip plays).
+///   clip task only while a clip plays); `panic` panics in a
+///   thread-mode task, for the report and the reset after it.
 /// - `BENCH_HANG=boot` at build time spins in `main` right after
 ///   `ota::init`, on every boot: installed over the air, it is the
 ///   image that hangs before it is confirmed and must be rolled back.
@@ -208,6 +209,7 @@ pub mod bench {
         Cs,
         Display,
         Clip,
+        Panic,
     }
 
     impl Hang {
@@ -218,6 +220,7 @@ pub mod bench {
                 "cs" => Hang::Cs,
                 "display" => Hang::Display,
                 "clip" => Hang::Clip,
+                "panic" => Hang::Panic,
                 _ => return None,
             })
         }
@@ -234,7 +237,7 @@ pub mod bench {
     pub fn request(hang: Hang) {
         warn!("bench: {hang:?} hang requested");
         match hang {
-            Hang::Thread | Hang::Cs => THREAD.signal(hang),
+            Hang::Thread | Hang::Cs | Hang::Panic => THREAD.signal(hang),
             Hang::Irq => IRQ.signal(()),
             Hang::Display => PARK[Party::Display as usize].store(true, Ordering::Relaxed),
             Hang::Clip => PARK[Party::Clip as usize].store(true, Ordering::Relaxed),
@@ -264,6 +267,9 @@ pub mod bench {
         if hang == Hang::Cs {
             warn!("bench: spinning in a critical section");
             critical_section::with(|_| spin())
+        }
+        if hang == Hang::Panic {
+            panic!("bench: a panic asked for");
         }
         warn!("bench: spinning in thread mode");
         spin()

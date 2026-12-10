@@ -798,7 +798,8 @@ the count, the last cause, the longest gap between two feeds.
 purpose: `POST /hang/thread`, `irq` or `cs` (a spin in a thread-mode
 task, on the interrupt executor, in a critical section; the timer's to
 end), `/hang/display` or `clip` (that task parked at its check-in; the
-feeder's), all with the token or a PIN, and a build with
+feeder's), `/hang/panic` (a panic in a thread-mode task, for its
+report and the reset), all with the token or a PIN, and a build with
 `BENCH_HANG=boot` spins in `main` after `ota::init` on every boot,
 which sent to `/ota` is the update that hangs and is rolled back.
 `cargo build --release --features bench-hang`.

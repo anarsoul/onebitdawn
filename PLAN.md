@@ -1522,6 +1522,57 @@ one byte over fails, and a missing image remains optional. The job
 summary reports the same sizes. Shell syntax and whitespace checks
 pass. Owed: the CI and release runs already listed below.
 
+## The log through esp-log — built 2026-12-10, tried on test-clock
+
+esp-println is deprecated for esp-log (0.1.0), and esp-backtrace's
+`println` feature with it; they were the tree's only deprecated
+dependencies. esp-log's `log-04`, `timestamp` and `colors` give the
+same line (`INFO (ms) - text`, coloured by level) and the same
+`ESP_LOG` filter compiled in, so `scripts/pin.sh` and the captures
+read as before. What changes:
+
+- The logger is installed after `esp_hal::init` (`init_usb!`, which
+  takes `USB_DEVICE` and its two pins), on esp-hal's USB-Serial-JTAG
+  driver; nothing was logged before `init` anyway.
+- A panic is reported through `log::error!`, a line at a time, red
+  as an error is. The logger hands its writer to a panic that
+  interrupted a write.
+- With nothing reading the port the driver waits 50 ms for the host
+  once, in the logger's critical section, and fails at once from
+  then on until a packet is taken.
+
+`bench-hang` has a `panic` kind for the report.
+
+On test-clock: the boot's lines the same and at the same times
+(`running` at 1060 ms), read by a `cat` that stayed attached across
+the resets; a panic's report whole, in red, and the reset after it;
+with nothing reading the port, forty requests answered and a module
+clip of 35 s with no underrun while their lines were dropped, and
+the log there again when a reader came back. The image is 0.5 KB
+more, `.stack` 40 bytes less.
+
+A second run with no reader, longer: a module clip of 96 s under
+262 requests of `/api`, none failed, 30 ms the median and 64 ms the
+longest, no ping of 20 lost; no underrun, no stray position; the
+heap's free figure 53 572 bytes as before the change.
+
+The feed gap, which read 1415 to 1499 ms on these builds against
+1180 in the soak of 2026-11-19, is not the logger's and not the
+load's. Two runs of ten minutes on test-clock with every gap over
+1050 ms logged (idle, requests, a clip, both, saves), this build and
+the one before esp-hal 1.3: each has one gap, at the station's
+connect some 5.5 s after the reset, 1499 ms on this and 1262 ms on
+the older; nothing under load on either. So the thread executor is
+held about half a second while the driver joins, a quarter second
+more with esp-radio 1.0.0-rc.0 than with beta.1; what in the join
+holds it was not looked for. A gateway probe failed once in each
+run, under the requests, on the older build as well.
+
+Owed: a clock with no USB host at all (the installed ones), which
+is the same path as no reader by the driver's account; a soak;
+what holds the thread executor at the connect, if half a second
+there matters.
+
 ## Checks still owed
 
 A line is struck or deleted when its check is made or no longer

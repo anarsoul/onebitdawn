@@ -370,7 +370,7 @@ Each with its measurements in `agents/hardware.md`.
   transfer: 10 to 19 µs each time, and up to 1 ms whenever a critical
   section held the done interrupt off (esp-sync's `RawMutex` masks every
   interrupt on this chip: the Wi-Fi blob's lock, the heap lock on every
-  frame buffer, esp-println's lock while a monitor drains the USB FIFO),
+  frame buffer, the logger's lock while a monitor drains the USB FIFO),
   which no priority could fix; the history is in HISTORY.md under 2026-11-07
   and 2026-11-08. The scan task keeps its interrupt executor, but nothing
   time-critical runs on it now.
