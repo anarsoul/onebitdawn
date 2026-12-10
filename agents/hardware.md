@@ -354,14 +354,17 @@ swapped in pairs).
 
 ## I2S0's clock divider
 
-`clip::settle_clock` writes the master clock's divider a second time
-before every transfer, in the IDF's sequence for this chip
-(`i2s_ll_tx_set_raw_clk_div`, "the double division issue"): a small
-division first (2, with y alone set), then the target's `yn1`, z, y,
-x and the whole part, in that order. esp-hal 1.2.2 does it on the
-chips with a PCR only; its `main` does it for the C3 too, so
-`settle_clock` is a stopgap, to be dropped at the update that brings
-that.
+The master clock's divider must be written in the IDF's sequence
+for this chip (`i2s_ll_tx_set_raw_clk_div`, "the double division
+issue"): a small division first (2, with y alone set), then the
+target's `yn1`, z, y, x and the whole part, in that order. esp-hal
+does it for the C3 since 1.3.0 (`i2s/clocks/v2v3.rs`); with 1.2.2,
+which did it on the chips with a PCR only, `clip::settle_clock` wrote
+the divider a second time before every transfer, and the figures
+below are that function's. It went with the move to 1.3.0
+(2026-12-10): the driver's own counted none in 65, 40 and 40 s of a
+beeper clip on test-clock, the first start after a reset and two
+after.
 
 - Without it the divider's fraction is not what the registers say on
   every start but the first after a reset. The beeper clip's line,
@@ -502,11 +505,13 @@ invisible, a sector erase is a brief dark blink.
   whatever the settings are by then.
 
 One flash handle: `storage::with_flash` is the only way to the flash,
-one blocking operation at a time, never across an await. A second
-`FlashStorage` does not work: its constructor sizes the flash with a
-chip-ID command over SPI1, and after the first handle has used the
-flash that read comes back 0, so every operation on the second handle
-fails its bounds check (measured 2026-10-22).
+one blocking operation at a time, never across an await. It is
+esp-hal's `flash::Flash`, which takes the one `FLASH` peripheral and
+reads and writes words at offsets of four, under `storage::Flash`,
+which puts bytes at any offset over it. esp-storage, until esp-hal
+1.3.0, allowed a second handle that did not work: its constructor
+sized the flash with a chip-ID command over SPI1, which read 0 once
+the first handle had used the flash (measured 2026-10-22).
 
 ## Unaligned loads
 

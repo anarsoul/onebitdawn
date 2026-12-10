@@ -17,7 +17,7 @@
 //! 0x3C00_0000, of which the bootloader filled the first few with the
 //! application. The partition's pages go into the entries below the
 //! last one (the bootloader's own), entry and then
-//! `Cache_Invalidate_Addr`, as esp-storage maps a page for an
+//! `Cache_Invalidate_Addr`, as esp-storage mapped a page for an
 //! encrypted read; nothing is mapped if any of them is in use. With
 //! `ring.rs` and `clip.rs` this is a module that touches registers,
 //! through esp-hal's `regs()`.
@@ -86,7 +86,7 @@ pub fn init(boot: &mut ota::BootTable) {
     let found = {
         let table = boot.table();
         with_flash(|flash| {
-            partitions::read_partition_table(flash, table)
+            partitions::read_partition_table(flash.hal(), table)
                 .ok()
                 .and_then(|t| t.iter().find(|p| p.raw_type() == TYPE_DATA && p.label_as_str() == LABEL).map(|p| (p.offset(), p.len())))
         })

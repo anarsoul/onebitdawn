@@ -31,7 +31,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_time::{Duration, Timer};
 use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
 use esp_hal::peripherals::{ADC1, GPIO0, GPIO1};
-use log::info;
+use log::{error, info, warn};
 
 use crate::{clip, settings};
 
@@ -112,21 +112,51 @@ impl Filter {
 
 #[embassy_executor::task]
 pub async fn sensor_task(hw: SensorHardware) {
-    let mut config = AdcConfig::new();
-    let mut ntc = config.enable_pin_with_cal::<_, AdcCalCurve<ADC1>>(hw.ntc, Attenuation::_11dB);
-    let mut ldr = config.enable_pin_with_cal::<_, AdcCalCurve<ADC1>>(hw.ldr, Attenuation::_11dB);
-    let mut adc = Adc::new(hw.adc, config).into_async();
+    // The calibration's data, the pins and the converter can each be
+    // refused; nothing is read then, and the faces say so.
+    let built = (|| {
+        let mut config = AdcConfig::new();
+        let ntc = config.enable_pin_with_cal::<_, AdcCalCurve<ADC1>>(hw.ntc, Attenuation::_11dB)?;
+        let ldr = config.enable_pin_with_cal::<_, AdcCalCurve<ADC1>>(hw.ldr, Attenuation::_11dB)?;
+        Ok::<_, esp_hal::analog::adc::Error>((ntc, ldr, Adc::new(hw.adc, config)?.into_async()))
+    })();
+    let (mut ntc, mut ldr, mut adc) = match built {
+        Ok(built) => built,
+        Err(e) => {
+            error!("sensors: no converter: {e:?}; nothing is read");
+            return;
+        }
+    };
     let (mut ntc_avg, mut ldr_avg) = (Filter(None), Filter(None));
     let mut first = true;
+    let mut refused = false;
     let mut hold = Hold::new();
     loop {
         let (mut ntc_sum, mut ldr_sum) = (0u32, 0u32);
+        let mut failed = None;
         for _ in 0..SAMPLES {
-            ntc_sum += adc.read_oneshot(&mut ntc).await as u32;
+            match adc.read_oneshot(&mut ntc).await {
+                Ok(mv) => ntc_sum += mv as u32,
+                Err(e) => failed = Some(e),
+            }
             Timer::after(SAMPLE_GAP).await;
-            ldr_sum += adc.read_oneshot(&mut ldr).await as u32;
+            match adc.read_oneshot(&mut ldr).await {
+                Ok(mv) => ldr_sum += mv as u32,
+                Err(e) => failed = Some(e),
+            }
             Timer::after(SAMPLE_GAP).await;
         }
+        // A reading with a conversion missing is not one: what was
+        // read before stays.
+        if let Some(e) = failed {
+            if !refused {
+                warn!("sensors: a conversion failed: {e:?}");
+            }
+            refused = true;
+            Timer::after(PERIOD).await;
+            continue;
+        }
+        refused = false;
         let ntc_mv = ntc_avg.push(ntc_sum / SAMPLES);
         let ldr_mv = ldr_avg.push(ldr_sum / SAMPLES);
         NTC_RAW_MV.store(ntc_mv as u32, Ordering::Relaxed);

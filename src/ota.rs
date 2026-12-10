@@ -24,7 +24,6 @@ use embassy_sync::mutex::Mutex;
 use embedded_io_async::Read;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
 use esp_bootloader_esp_idf::partitions::{self, AppPartitionSubType, PARTITION_TABLE_MAX_LEN, PartitionType};
-use esp_storage::FlashStorage;
 use log::{error, info, warn};
 use sha2::{Digest, Sha256};
 use static_cell::ConstStaticCell;
@@ -34,7 +33,7 @@ use onebitdawn_core::ota::{DESC_MAGIC, DESC_OFFSET, DESC_VERSION, HASH_APPENDED,
 
 use crate::auth::{Refusal, refuse};
 use crate::config::OTA_BOOT_LIMIT;
-use crate::storage::with_flash;
+use crate::storage::{Flash, with_flash};
 use crate::{carry, clock, heal, scan};
 
 /// What this build calls itself: `git describe --always --dirty` from
@@ -42,7 +41,7 @@ use crate::{carry, clock, heal, scan};
 pub const VERSION: &str = env!("FIRMWARE_VERSION");
 
 /// Flash sector: the erase unit and the write granule of the upload.
-pub const SECTOR: usize = FlashStorage::SECTOR_SIZE as usize;
+pub const SECTOR: usize = Flash::SECTOR_SIZE as usize;
 
 /// The slot an app partition subtype names.
 fn slot_from_subtype(sub: AppPartitionSubType) -> Slot {
@@ -63,8 +62,8 @@ pub fn booted() -> Slot {
     Slot::from_raw(BOOTED.load(Ordering::Relaxed))
 }
 
-/// A sector of image data, word aligned so `esp-storage` reads straight
-/// into it instead of through a buffer on the stack.
+/// A sector of image data, word aligned so the flash is read straight
+/// into it and written straight from it.
 #[repr(C, align(4))]
 pub(crate) struct Sector(pub(crate) [u8; SECTOR]);
 
@@ -126,7 +125,7 @@ impl BootTable {
 pub fn init() -> BootTable {
     let buffers = BUFFERS_CELL.take();
     let table = &mut buffers.table;
-    let booted = match with_flash(|flash| partitions::read_partition_table(flash, table).map(|t| t.booted_partition())) {
+    let booted = match with_flash(|flash| partitions::read_partition_table(flash.hal(), table).map(|t| t.booted_partition())) {
         Ok(Ok(Some(p))) => match p.partition_type() {
             PartitionType::App(sub) => slot_from_subtype(sub),
             _ => Slot::Unknown,
@@ -139,7 +138,7 @@ pub fn init() -> BootTable {
     };
     BOOTED.store(booted as u8, Ordering::Relaxed);
 
-    let (selected, ota_layout) = with_flash(|flash| match OtaUpdater::new(flash, table) {
+    let (selected, ota_layout) = with_flash(|flash| match OtaUpdater::new(flash.hal(), table) {
         Ok(mut updater) => (updater.selected_partition().map(slot_from_subtype).unwrap_or(Slot::Unknown), true),
         Err(_) => (Slot::Unknown, false),
     });
@@ -154,7 +153,7 @@ pub fn init() -> BootTable {
     if boots > 0 && ota_layout {
         if boots >= OTA_BOOT_LIMIT {
             error!("ota: image {VERSION} not confirmed after {boots} boots, switching back to the previous slot");
-            let result = with_flash(|flash| OtaUpdater::new(flash, table).and_then(|mut u| u.activate_next_partition()));
+            let result = with_flash(|flash| OtaUpdater::new(flash.hal(), table).and_then(|mut u| u.activate_next_partition()));
             match result {
                 Ok(()) => {
                     carry::update(|c| c.ota_boots = 0);
@@ -211,14 +210,14 @@ pub async fn install(first: &[u8], total: usize, body: &mut impl Read) -> Result
     // Where the image goes: the slot `otadata` would switch to, as an
     // absolute flash range, so that the sector writes need no updater.
     let (slot, base, room) = with_flash(|flash| -> Result<_, Refusal> {
-        let mut updater = OtaUpdater::new(flash, table)
+        let mut updater = OtaUpdater::new(flash.hal(), table)
             .map_err(|_| refuse("500 Internal Server Error", "partition table unreadable"))?;
         let (next, room) = {
             let (region, next) =
                 updater.next_partition().map_err(|_| refuse("500 Internal Server Error", "no slot to write"))?;
             (next, region.partition_size())
         };
-        let entry = partitions::read_partition_table(flash, table)
+        let entry = partitions::read_partition_table(flash.hal(), table)
             .ok()
             .and_then(|t| t.find_partition(PartitionType::App(next)).ok().flatten())
             .ok_or(refuse("500 Internal Server Error", "slot missing from the table"))?;
@@ -250,7 +249,7 @@ pub async fn install(first: &[u8], total: usize, body: &mut impl Read) -> Result
             return Err(e);
         }
     };
-    let activated = with_flash(|flash| OtaUpdater::new(flash, table).and_then(|mut u| u.activate_next_partition()));
+    let activated = with_flash(|flash| OtaUpdater::new(flash.hal(), table).and_then(|mut u| u.activate_next_partition()));
     if let Err(e) = activated {
         error!("ota: cannot select {}: {e:?}", slot.name());
         scan::resume();
@@ -291,8 +290,8 @@ pub(crate) async fn write_hashed(
         with_flash(|flash| {
             flash
                 .erase(at, at + SECTOR as u32)
-                .and_then(|()| flash.write_nor(at, &sector.0[..len]))
-                .and_then(|()| flash.read_nor(at, &mut check.0[..len]))
+                .and_then(|()| flash.write(at, &sector.0[..len]))
+                .and_then(|()| flash.read(at, &mut check.0[..len]))
         })
         .map_err(|e| {
             error!("upload: flash error at {at:#x}: {e:?}");

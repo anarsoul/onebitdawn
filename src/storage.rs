@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Vasily Khoruzhick
 
 //! Settings in flash: the `nvs` partition, a `sequential-storage` map over
-//! `esp-storage`, and a task that writes a changed value once the user has
+//! esp-hal's flash driver, and a task that writes a changed value once the user has
 //! stopped pressing buttons.
 //!
 //! Every flash operation runs with interrupts off and the cache
@@ -15,10 +15,10 @@
 //! that would change nothing, and an upload stops the scan first.
 //!
 //! There is one flash handle for the whole firmware, `with_flash`, shared
-//! with the firmware updater. A second `FlashStorage` is not an option:
-//! its constructor sizes the flash with a chip-ID command over SPI1, and
-//! once the first handle has used the flash that read comes back 0, so
-//! every operation on the second handle fails its bounds check.
+//! with the firmware updater and the clip pack: there is one `FLASH`
+//! peripheral. The driver reads and writes words at offsets of four;
+//! `Flash` here puts bytes at any offset over it, as the map and the
+//! uploads ask for them.
 
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -28,10 +28,10 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
-use embedded_storage::nor_flash::{NorFlash as BlockingNorFlash, ReadNorFlash as BlockingReadNorFlash};
-use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
+use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash};
 use esp_bootloader_esp_idf::partitions::{self, DataPartitionSubType, PartitionType};
-use esp_storage::{FlashStorage, FlashStorageError};
+use esp_hal::Blocking;
+use esp_hal::flash::{Error as HalError, Flash as HalFlash};
 use log::{error, info, warn};
 use sequential_storage::cache::{Cache, Uncached};
 use sequential_storage::map::{MapConfig, MapStorage};
@@ -49,23 +49,118 @@ const SETTLE: Duration = Duration::from_secs(2);
 const RETRY_MIN: Duration = Duration::from_secs(2);
 const RETRY_MAX: Duration = Duration::from_secs(60);
 
-/// The one flash handle. Taken for one blocking operation at a time,
-/// never across an await, by the settings map here and by `ota`.
-static FLASH: CsMutex<RefCell<Option<FlashStorage<'static>>>> = CsMutex::new(RefCell::new(None));
+/// The flash by bytes at absolute offsets, over esp-hal's driver of
+/// words: a read of any offset and length, a write at an offset of
+/// four of any length. What is word aligned, buffer and offset, goes
+/// straight through; the rest by `BOUNCE_WORDS` on the stack.
+pub struct Flash(HalFlash<'static, Blocking>);
 
-/// Hand the flash handle in. Call once, before `Store::open` and
+/// Words of the buffer an unaligned read or write goes through.
+const BOUNCE_WORDS: usize = 64;
+
+impl Flash {
+    /// The erase unit.
+    pub const SECTOR_SIZE: u32 = HalFlash::SECTOR_SIZE;
+
+    /// The driver itself, for the partition table's and the updater's
+    /// readers.
+    pub fn hal(&mut self) -> &mut HalFlash<'static, Blocking> {
+        &mut self.0
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
+
+    /// Read `bytes.len()` bytes from `offset`.
+    pub fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), HalError> {
+        let mut direct = 0;
+        if offset.is_multiple_of(4) {
+            // Safety: every bit pattern is a `u32`, and a `u8`.
+            let (head, words, _) = unsafe { bytes.align_to_mut::<u32>() };
+            if head.is_empty() {
+                self.0.read(offset, words)?;
+                direct = words.len() * 4;
+            }
+        }
+        let mut rest = &mut bytes[direct..];
+        let mut at = offset + direct as u32;
+        let mut bounce = [0u32; BOUNCE_WORDS];
+        while !rest.is_empty() {
+            let skip = (at % 4) as usize;
+            let words = (skip + rest.len()).div_ceil(4).min(BOUNCE_WORDS);
+            self.0.read(at - skip as u32, &mut bounce[..words])?;
+            let n = (words * 4 - skip).min(rest.len());
+            let (now, later) = rest.split_at_mut(n);
+            for (i, b) in now.iter_mut().enumerate() {
+                let j = skip + i;
+                *b = bounce[j / 4].to_le_bytes()[j % 4];
+            }
+            rest = later;
+            at += n as u32;
+        }
+        Ok(())
+    }
+
+    /// Write `bytes` at `offset`, a multiple of four, over flash that
+    /// is erased there or holds what a write may still clear bits of.
+    /// A last word that `bytes` does not fill is written with erased
+    /// bytes after them. The caller answers for the range: not the
+    /// running image's, and nothing reading it through a mapping.
+    pub fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), HalError> {
+        if !offset.is_multiple_of(4) {
+            return Err(HalError::NotAligned);
+        }
+        let mut direct = 0;
+        // Safety: every bit pattern is a `u32`, and a `u8`.
+        let (head, words, _) = unsafe { bytes.align_to::<u32>() };
+        if head.is_empty() {
+            // Safety: the range is the caller's, as this function says.
+            unsafe { self.0.write(offset, words) }?;
+            direct = words.len() * 4;
+        }
+        let mut at = offset + direct as u32;
+        let mut bounce = [0u32; BOUNCE_WORDS];
+        for chunk in bytes[direct..].chunks(BOUNCE_WORDS * 4) {
+            let words = chunk.len().div_ceil(4);
+            for (w, c) in bounce.iter_mut().zip(chunk.chunks(4)) {
+                let mut b = [0xFF; 4];
+                b[..c.len()].copy_from_slice(c);
+                *w = u32::from_le_bytes(b);
+            }
+            // Safety: as above.
+            unsafe { self.0.write(at, &bounce[..words]) }?;
+            at += chunk.len() as u32;
+        }
+        Ok(())
+    }
+
+    /// Erase the sectors of `from..to`, both multiples of
+    /// `SECTOR_SIZE`. The range is the caller's, as for `write`.
+    pub fn erase(&mut self, from: u32, to: u32) -> Result<(), HalError> {
+        // Safety: the range is the caller's.
+        unsafe { self.0.erase(from, to) }
+    }
+}
+
+/// The one flash handle. Taken for one blocking operation at a time,
+/// never across an await, by the settings map here, by `ota` and by
+/// `pack`.
+static FLASH: CsMutex<RefCell<Option<Flash>>> = CsMutex::new(RefCell::new(None));
+
+/// Hand the flash driver in. Call once, before `Store::open` and
 /// `ota::init`.
-pub fn init_flash(flash: FlashStorage<'static>) {
-    critical_section::with(|cs| *FLASH.borrow_ref_mut(cs) = Some(flash));
+pub fn init_flash(flash: HalFlash<'static, Blocking>) {
+    critical_section::with(|cs| *FLASH.borrow_ref_mut(cs) = Some(Flash(flash)));
 }
 
 /// Run one blocking flash operation. The operation already runs with
-/// interrupts off inside `esp-storage`; the critical section here only
+/// interrupts off inside the driver; the critical section here only
 /// serialises access to the handle.
 ///
 /// # Panics
 /// Before `init_flash`.
-pub fn with_flash<R>(f: impl FnOnce(&mut FlashStorage<'static>) -> R) -> R {
+pub fn with_flash<R>(f: impl FnOnce(&mut Flash) -> R) -> R {
     critical_section::with(|cs| f(FLASH.borrow_ref_mut(cs).as_mut().expect("flash handle not initialised")))
 }
 
@@ -74,32 +169,48 @@ pub fn with_flash<R>(f: impl FnOnce(&mut FlashStorage<'static>) -> R) -> R {
 /// awaited.
 struct AsyncFlash;
 
-impl ErrorType for AsyncFlash {
-    type Error = FlashStorageError;
+/// The driver's error, for the map's traits.
+#[derive(Debug)]
+pub struct FlashError(pub HalError);
+
+impl NorFlashError for FlashError {
+    fn kind(&self) -> NorFlashErrorKind {
+        match self.0 {
+            HalError::NotAligned => NorFlashErrorKind::NotAligned,
+            HalError::OutOfBounds => NorFlashErrorKind::OutOfBounds,
+            _ => NorFlashErrorKind::Other,
+        }
+    }
 }
 
+impl ErrorType for AsyncFlash {
+    type Error = FlashError;
+}
+
+// The sizes are what `esp-storage` had, with its bytewise reads: the
+// map's layout in flash follows from them and stays.
 impl ReadNorFlash for AsyncFlash {
-    const READ_SIZE: usize = <FlashStorage<'static> as BlockingReadNorFlash>::READ_SIZE;
+    const READ_SIZE: usize = 1;
 
     async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
-        with_flash(|f| BlockingReadNorFlash::read(f, offset, bytes))
+        with_flash(|f| f.read(offset, bytes)).map_err(FlashError)
     }
 
     fn capacity(&self) -> usize {
-        with_flash(|f| BlockingReadNorFlash::capacity(f))
+        with_flash(|f| f.capacity())
     }
 }
 
 impl NorFlash for AsyncFlash {
-    const WRITE_SIZE: usize = <FlashStorage<'static> as BlockingNorFlash>::WRITE_SIZE;
-    const ERASE_SIZE: usize = <FlashStorage<'static> as BlockingNorFlash>::ERASE_SIZE;
+    const WRITE_SIZE: usize = 4;
+    const ERASE_SIZE: usize = Flash::SECTOR_SIZE as usize;
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
-        with_flash(|f| BlockingNorFlash::erase(f, from, to))
+        with_flash(|f| f.erase(from, to)).map_err(FlashError)
     }
 
     async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
-        with_flash(|f| BlockingNorFlash::write(f, offset, bytes))
+        with_flash(|f| f.write(offset, bytes)).map_err(FlashError)
     }
 }
 
@@ -110,13 +221,13 @@ type NoCache = Cache<Uncached, Uncached, Uncached, u8>;
 
 type Map = MapStorage<u8, AsyncFlash, NoCache>;
 
-type MapError = sequential_storage::Error<FlashStorageError>;
+type MapError = sequential_storage::Error<FlashError>;
 
 /// Scratch for the map: an item's key and record, rounded up to a word
 /// (a 386-byte record is 388 bytes of it), with room for a record more than twice
 /// that: a later firmware's, read by this one after a rollback by the
-/// prefix it knows. Word aligned so `esp-storage` reads into it directly
-/// instead of through a sector buffer on the stack.
+/// prefix it knows. Word aligned so the flash is read into it directly
+/// and not through the buffer on the stack.
 ///
 /// The size is a promise to every later firmware, from the first public
 /// release on: no item in this map, under any key, is longer than
@@ -151,7 +262,7 @@ impl Store {
         let (offset, len) = {
             let table_buf = boot.table();
             with_flash(|flash| {
-                let table = match partitions::read_partition_table(flash, table_buf) {
+                let table = match partitions::read_partition_table(flash.hal(), table_buf) {
                     Ok(t) => t,
                     Err(e) => {
                         error!("settings: cannot read the partition table: {e:?}");

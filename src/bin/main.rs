@@ -18,6 +18,7 @@ use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::dma_tx_buffer;
+use esp_hal::flash::Flash;
 use esp_hal::gpio::{Flex, Input, InputConfig, OutputConfig, Pin, Pull};
 use esp_hal::interrupt::Priority;
 use esp_hal::ledc::Ledc;
@@ -25,7 +26,6 @@ use esp_hal::rng::Rng;
 use esp_hal::timer::timg::TimerGroup;
 use esp_radio::wifi::{ControllerConfig, Interface, WifiController};
 use esp_rtos::embassy::InterruptExecutor;
-use esp_storage::FlashStorage;
 use log::info;
 use static_cell::StaticCell;
 
@@ -104,7 +104,7 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(size: 36 * 1024);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     // Buzzer first. The pin feeds the base of a PNP whose emitter sits at
     // +5 V, so a push-pull 3.3 V high still turns it on. Open drain and
@@ -139,7 +139,7 @@ async fn main(spawner: Spawner) -> ! {
 
     // Saved settings, so the first frame already has the user's colour.
     // Without a usable nvs partition they live in RAM for this boot.
-    storage::init_flash(FlashStorage::new(peripherals.FLASH));
+    storage::init_flash(Flash::new(peripherals.FLASH, esp_hal::flash::Config::default()).expect("flash"));
     // The carry record and the boots of an unconfirmed image first, so
     // an image that hangs anywhere after this is counted and rolled
     // back. `ota::init` may reset the chip to roll back; nothing is
@@ -224,8 +224,7 @@ async fn main(spawner: Spawner) -> ! {
 
     // The Wi-Fi driver and the network stack on top of it. Built before
     // the display task, which asks the stack for the IP to show.
-    let wifi_config = ControllerConfig::default().with_rx_queue_size(onebitdawn::config::WIFI_RX_QUEUE_FRAMES);
-    let controller = WifiController::new(peripherals.WIFI, wifi_config).expect("wifi init");
+    let controller = WifiController::new(peripherals.WIFI, ControllerConfig::default()).expect("wifi init");
     let interface = if mode == Mode::AccessPoint { Interface::access_point() } else { Interface::station() };
     let mac = interface.mac_address();
     let rng = Rng::new();

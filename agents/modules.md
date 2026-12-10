@@ -403,9 +403,7 @@ command, looped or once, and stops within a note.
   underruns and the time spent filling the ring (the player's share of
   the processor).
 - Registers, through `regs()`: the DMA's descriptor register, for the
-  pacer's check only, I2S0's `tx_conf`, for the bypass bit, and its
-  clock divider's two, written a second time by `settle_clock`
-  (`agents/hardware.md`, "I2S0's clock divider").
+  pacer's check only.
 
 **`core/src/adpcm.rs`**: a sampled clip that is not a byte a sample,
 pure. `Decoder` reads each of three kinds in place and gives 16-bit

@@ -10,10 +10,7 @@
 //! of each (`clip::CONVERTER_BITS`): 256 by default, 4.096 Mbit/s at
 //! 16 kHz. At 128 it was heard against a software sigma-delta at half
 //! that rate and kept (2026-11-13); the software modulators are gone
-//! since 2026-11-24. Two things about it are not esp-hal's
-//! defaults. The driver (1.2.2) clears `tx_pcm_bypass` in PDM mode,
-//! which puts the A-law compander before the converter and white noise
-//! on the line; `play` sets the bit again. And in PDM mode the master
+//! since 2026-11-24. In PDM mode the master
 //! clock's divider is whole, so the sample rate is 160 MHz over
 //! integers: `clip::converter_clock` picks the bit-clock divider that
 //! lands nearest and the ring is paced by what comes out (16 026 Hz
@@ -92,7 +89,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::dma::aligned::{DmaAlignedMut, InternalMemory};
-use esp_hal::dma::{BurstConfig, DmaDescriptor, DmaTxBuffer, Owner, Preparation};
+use esp_hal::dma::{DmaDescriptor, DmaTxBuffer, Owner, Preparation};
 use esp_hal::gpio::OutputSignal;
 use esp_hal::i2s::master::{Channels, DataFormat, I2s, PdmConfig, PdmSlotMode, PdmTxConfig, TdmConfig};
 use esp_hal::peripherals::{DMA, DMA_CH1, I2S0};
@@ -190,7 +187,7 @@ unsafe impl DmaTxBuffer for Ring {
         fence(Ordering::SeqCst);
         Preparation {
             start: self.descriptors.as_mut_ptr(),
-            burst_transfer: BurstConfig::default(),
+            burst_align: None,
             // The descriptors are never written back, so the owner bit
             // would stop the second lap.
             check_owner: Some(false),
@@ -414,15 +411,7 @@ impl Sampler {
                 config.clock.up_sample_fs = PDM_FP * PDM_BASE_RATIO / ratio;
                 config.clock.bclk_div = bclk_div;
                 config.slot = config.slot.with_hp_en(false);
-                let i2s = I2s::new_pdm(self.hw.i2s.reborrow(), self.hw.dma.reborrow(), PdmConfig::tx_only(config));
-                // esp-hal 1.2.2 clears `tx_pcm_bypass` for PDM, which puts
-                // the A-law compander in the samples' way (white noise on
-                // the line, 2026-11-13); the IDF leaves it bypassed.
-                let regs = I2S0::regs();
-                regs.tx_conf().modify(|_, w| w.tx_pcm_bypass().set_bit());
-                regs.tx_conf().modify(|_, w| w.tx_update().set_bit());
-                while regs.tx_conf().read().tx_update().bit_is_set() {}
-                i2s
+                I2s::new_pdm(self.hw.i2s.reborrow(), self.hw.dma.reborrow(), PdmConfig::tx_only(config))
             }
         };
         let tx = match i2s {
@@ -433,7 +422,6 @@ impl Sampler {
                 return None;
             }
         };
-        settle_clock();
         let transfer = match tx.write(ring) {
             Ok(t) => t,
             Err((e, _, ring)) => {
@@ -505,44 +493,6 @@ impl Sampler {
         }
         cancelled
     }
-}
-
-/// Write the master clock's divider again the way the IDF's
-/// `i2s_ll_tx_set_raw_clk_div` does for this chip (v6.0.1, "the double
-/// division issue. The division coefficients must be set in particular
-/// sequence. And it has to switch to a small division first"): a
-/// divider of 2 with y alone set, then the target's `yn1`, z, y, x and
-/// the whole part, in that order. esp-hal 1.2.2 does it on the chips
-/// with a PCR only. Without it the divider's fraction is not what the
-/// registers say on every start but the first after a reset: a beeper
-/// clip's 39 1/16 ran 0.16 % off, a chunk in ten seconds against the
-/// pacer's clock (2026-11-18; `agents/hardware.md`). The converter's
-/// divider is whole and showed nothing; it gets the same, as in the
-/// IDF. Call with the transmitter configured and not started.
-///
-/// A stopgap for esp-hal 1.2.2: its `main` does this sequence itself
-/// for this chip (`i2s/clocks/v2v3.rs`, seen 2026-11-18). Drop this
-/// function and its call when the project moves to a release that
-/// has it.
-fn settle_clock() {
-    let regs = I2S0::regs();
-    let (conf, div) = (regs.tx_clkm_conf().read(), regs.tx_clkm_div_conf().read());
-    let (num, x, y, z, yn1) =
-        (conf.tx_clkm_div_num().bits(), div.tx_clkm_div_x().bits(), div.tx_clkm_div_y().bits(), div.tx_clkm_div_z().bits(), div.tx_clkm_div_yn1().bit());
-    let (clkm, coef) = (regs.tx_clkm_conf(), regs.tx_clkm_div_conf());
-    // A field a write, as the IDF's bit-field stores are.
-    clkm.modify(|_, w| unsafe { w.tx_clkm_div_num().bits(2) });
-    coef.modify(|_, w| w.tx_clkm_div_yn1().clear_bit());
-    coef.modify(|_, w| unsafe { w.tx_clkm_div_y().bits(1) });
-    coef.modify(|_, w| unsafe { w.tx_clkm_div_z().bits(0) });
-    coef.modify(|_, w| unsafe { w.tx_clkm_div_x().bits(0) });
-    coef.modify(|_, w| w.tx_clkm_div_yn1().bit(yn1));
-    coef.modify(|_, w| unsafe { w.tx_clkm_div_z().bits(z) });
-    coef.modify(|_, w| unsafe { w.tx_clkm_div_y().bits(y) });
-    coef.modify(|_, w| unsafe { w.tx_clkm_div_x().bits(x) });
-    clkm.modify(|_, w| unsafe { w.tx_clkm_div_num().bits(num) });
-    regs.tx_conf().modify(|_, w| w.tx_update().set_bit());
-    while regs.tx_conf().read().tx_update().bit_is_set() {}
 }
 
 /// The slot whose descriptor the DMA channel names, which is

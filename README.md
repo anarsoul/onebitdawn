@@ -336,7 +336,7 @@ from USB1 and the module from its own USB at the same time.
 No toolchain is needed: open the
 [web installer](https://anarsoul.github.io/onebitdawn/) in Chrome or
 Edge with the module on USB, pick a release and press Install. Or
-build from source, with Rust 1.95 or newer and
+build from source, with Rust 1.100 or newer and
 [espflash](https://github.com/esp-rs/espflash) 4:
 
 ```sh

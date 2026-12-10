@@ -229,13 +229,6 @@ pub const DEFAULT_TX_POWER_QDBM: i8 = match option_env!("WIFI_TX_POWER_QDBM") {
     None => WIFI_MAX_TX_POWER_QDBM,
 };
 
-/// Frames the Wi-Fi driver queues for the network stack before it drops
-/// new ones. esp-radio's default of 5 overflowed on bursts of LAN
-/// broadcasts (eight frames in 3 ms were seen), which cost the DHCP offer
-/// and a 10 s retry at boot. The queue holds references to the driver's
-/// own buffers, so a slot costs a few bytes of heap.
-pub const WIFI_RX_QUEUE_FRAMES: usize = 32;
-
 /// The Wi-Fi driver's MTU, `ESP_RADIO_CONFIG_WIFI_MTU` in
 /// `.cargo/config.toml` (esp-radio's default is 1492), read here too so
 /// the probe follows it. The largest frame the clock sends: the access

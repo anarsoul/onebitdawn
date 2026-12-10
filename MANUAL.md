@@ -14,7 +14,7 @@ The rest of this section is for building from source.
 
 ### Prerequisites
 
-- Rust stable 1.95 or newer. `rust-toolchain.toml` pulls the
+- Rust stable 1.100 or newer. `rust-toolchain.toml` pulls the
   `riscv32imc-unknown-none-elf` target and `rust-src` by itself.
 - [espflash](https://github.com/esp-rs/espflash) 4 for flashing,
   monitoring and making OTA images: `cargo install espflash`.

@@ -45,7 +45,7 @@ use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering, fence};
 use critical_section::Mutex;
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::dma::aligned::{DmaAlignedMut, InternalMemory};
-use esp_hal::dma::{BurstConfig, CHUNK_SIZE, DmaDescriptor, DmaTxBuffer, Owner, Preparation};
+use esp_hal::dma::{CHUNK_SIZE, DmaDescriptor, DmaTxBuffer, Owner, Preparation};
 use esp_hal::peripherals::{DMA, SPI2};
 use static_cell::ConstStaticCell;
 
@@ -177,7 +177,7 @@ unsafe impl DmaTxBuffer for Ring {
         fence(Ordering::SeqCst);
         Preparation {
             start: self.descriptors.as_mut_ptr(),
-            burst_transfer: BurstConfig::default(),
+            burst_align: None,
             // The descriptors are never written back, so the owner bit
             // would stop the second lap.
             check_owner: Some(false),

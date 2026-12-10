@@ -134,6 +134,7 @@ the `ota_0` slot; the CI and the release run it.
 | 2026-12-01 | 87.1 → 87.0 KB | a request's `Route`, a word a listener (89 168 → 89 136); 736 bytes of flash less |
 | 2026-12-01 | 87.0 KB | the sound pins lent by value, 8 bytes, and the settings' `Watch` and the PIN in `src/`, 16 (89 136 → 89 112) |
 | 2026-12-01 | 87.0 KB | a route's credentials asked for in one place, some 20 bytes a listener (89 112 → 89 048) |
+| 2026-12-10 | 102.0 → 101.2 KB | esp-hal 1.3.0 and esp-radio 1.0.0-rc.0: 1.5 KB more of `.rwtext` (9072 → 10 632), the flash driver's code in RAM (104 456 → 103 584) |
 
 How much of it is used, measured 2026-11-23 on the bare bench board
 with the `stack-watch` feature (`src/stack.rs`: the stack painted,
@@ -218,8 +219,9 @@ at a time a hundred times over, `/api`, 20 saves and ten previews. On
 the access point: the boot 8100, and 4584 in five minutes of the
 setup page three at a time ninety times and a rescan.
 
-So 95 KB of it is never touched; some 4 KB of either figure is
-`esp-storage`'s sector on the stack under a read of the flash. Not
+So 95 KB of it is never touched; some 4 KB of either figure was
+`esp-storage`'s sector on the stack under a read of the flash,
+which went with it (esp-hal 1.3.0; not measured since). Not
 seen: a clip on the line output. A build with the
 feature: `cargo build --release --features stack-watch`; the lines
 are "stack, the boot", "stack, since the boot" in the heartbeat and
@@ -288,7 +290,8 @@ segments instead of two.
 - Raising it means the probe grows with it; nothing else depends on
   the number.
 
-`config::WIFI_RX_QUEUE_FRAMES` (32) is the driver's receive queue;
-esp-radio's default of 5 dropped bursts of LAN broadcasts, visible as
-`RX QUEUE FULL` with `esp_radio=debug`. The stack answers ping only
+The driver's receive queue is esp-radio's default, 32 frames since
+1.0.0-rc.0; the 5 of the betas dropped bursts of LAN broadcasts,
+visible as `RX QUEUE FULL` with `esp_radio=debug`, and the clock set
+32 itself then. The stack answers ping only
 because embassy-net's `auto-icmp-echo-reply` feature is on.

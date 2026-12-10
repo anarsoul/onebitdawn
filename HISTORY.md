@@ -4490,3 +4490,54 @@ BAR storm is this dongle's alone; another channel; another clock;
 the disassembly of `ppReSendBar`. The captures are in `bench/air/` of the
 user's tree, not in the repository.
 
+
+## esp-hal 1.3 and esp-radio 1.0.0-rc.0 — 2026-12-10; verified on test-clock and white-clock
+
+The releases of 2026-12-07 and 2026-12-09, with esp-rtos 0.5,
+esp-alloc 0.12, esp-bootloader-esp-idf 0.7, esp-backtrace 0.21 and
+esp-println 0.19. Their MSRV is 1.100, and `rust-version` with it.
+
+- **The flash.** The bootloader crate reads through
+  `esp_hal::flash::Flash`, and there is one `FLASH` peripheral, so
+  esp-storage (deprecated) went. The driver reads and writes words at
+  offsets of four and has no `embedded-storage` traits:
+  `storage::Flash` puts bytes at any offset over it, straight through
+  where buffer and offset are word aligned and by 64 words on the
+  stack where not, for the settings map (the sizes esp-storage gave
+  it, so the layout in flash is the same), the update and the pack.
+- **Stopgaps gone**, each fixed in 1.3.0: `clip.rs`'s `tx_pcm_bypass`
+  write (#6929) and `settle_clock` (#6729, #6595); the receive queue
+  set to 32, esp-radio's default now.
+- **Kept**, no fix released: `LINK_SETTLE` and `net::poke`
+  (embassy-net is the same 0.9.1), the one sample width of I2S0, the
+  `Flex` pull-downs, `out_dscr` as a check only.
+- **The rest**: an ADC that cannot be set up or a conversion that
+  fails is an error, which the sensor task logs, keeping the last
+  reading; a DMA buffer names its burst alignment (none, as before).
+  `.rwtext` is 1.5 KB more, the flash driver's code in RAM (9072 to
+  10 632), and `.stack` 103 584.
+- **Defaults that changed under the clock**: the country is `01`
+  with 802.11d where it was `CN`; a frame the driver refuses is kept
+  and retried from a buffer on the heap; the TCP window is the whole
+  socket buffer.
+- **Not done**: esp-println to esp-log and esp-backtrace's `println`
+  (deprecated, working); the RTC timer for the carried time, which
+  1.3.0 says no longer jumps at a recalibration (#6826), a design
+  change with its own check.
+
+On test-clock, over the air from a build of 1.2.2 with the serial log
+read: the older build's record read, the broker joined; a setting
+saved and there after a reset; an update written by this build and
+booted, 15 s; packs of 68 KB and 972 KB written, checked and mapped.
+A beeper clip three times, 65, 40 and 40 s, the first start after a
+reset and two after: no underruns, no stray positions, where the
+divider's fraction unsettled gave some 5600 in a minute; a sine and a
+module through the converter the same. The heap's free figure is
+53 572 bytes, 53 892 to 54 080 in the soak before. On white-clock,
+over the air from `ef58fa5`: the record, the pack and the broker
+there, the thermometer the same to a tenth before and after (the
+ADC's calibration is the IDF 6.1's now), the light sensor answering a
+torch, the buzzer and the amplifier both playing (the user).
+
+Owed: a boot from USB and a rollback; a station on channel 12 or 13;
+a soak.

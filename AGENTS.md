@@ -150,8 +150,8 @@ for trying the watchdog on the bench (`agents/modules.md`). The
 `stack-watch` feature logs how deep the main stack has been
 (`src/stack.rs`, `agents/sizes.md`).
 
-`rust-version` must stay at 1.95 or higher or cargo's MSRV-aware
-resolver picks an esp-rom-sys that esp-storage cannot build with.
+`rust-version` is the esp crates' own, 1.100: lower, and cargo's
+MSRV-aware resolver picks older ones that do not build together.
 
 A release is `CHANGELOG.md`'s section first, then an annotated tag
 `v*` (`git tag -a`; a lightweight tag does not reach the version);
@@ -356,8 +356,9 @@ Each with its measurements in `agents/hardware.md`.
   (`xm::is_misplaced`). The chip loads unaligned as well, but the
   compiler is not told so: that is an unstable target feature.
 - **One flash handle.** `storage::with_flash` is the only way to the
-  flash, one blocking operation at a time, never across an await. A
-  second `FlashStorage` does not work.
+  flash, one blocking operation at a time, never across an await:
+  there is one `FLASH` peripheral, and `storage::Flash` over esp-hal's
+  driver is its bytes at any offset.
 
 ## Timing rules in the scan path
 

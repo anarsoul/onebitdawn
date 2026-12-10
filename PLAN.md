@@ -1545,6 +1545,8 @@ condensed and the built sections moved there):
   `clips_paused` seen in Home Assistant.
 - **Sixteen channels for the module player** — the version line of a
   changed tree's build lacks `-dirty`.
+- **esp-hal 1.3 and esp-radio 1.0.0-rc.0** — a boot from USB and a
+  rollback; a station on channel 12 or 13; a soak.
 
 - **An install from nothing on the bench, access point included** —
   the buttons (the 10 s hold, the IP display), the panel (`AP`, the
