@@ -200,7 +200,10 @@ Nothing measured.
   the board goes on top, down on the bare pins. With a 27 mm speaker
   the case closes. SuperMini v3 and Zero v5
   have J2 turned, so that the board lies across the clock, clear of
-  the holder; they are not built yet.
+  the holder. Built 2026-12-10: the board goes on top of the adapter
+  and all of it fits the kit's case with the kit's own lid, a speaker
+  of 27 to 30 mm in the lid's ring, with the
+  header's plastic left on if it is no higher than 2.45 mm.
 - The shutdown pin does its work, with the board's pull-up off: no
   clicks from the Wi-Fi at rest, and no click of the amplifier's own
   when it turns on or off.

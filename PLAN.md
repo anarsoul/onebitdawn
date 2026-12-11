@@ -411,7 +411,7 @@ Owed: the hardened build looked at on white-clock, which has it
 since the evening of 2026-11-26; the name from Windows, and after
 the network's access point restarts.
 
-## A line output on the adapter for an amplifier — the setting built and heard 2026-11-18; the adapters and the shutdown pin built and heard 2026-11-30, R6 left off; SuperMini v3 and Zero v5, with J2 turned, ordered 2026-11-30
+## A line output on the adapter for an amplifier — the setting built and heard 2026-11-18; the adapters and the shutdown pin built and heard 2026-11-30, R6 left off; SuperMini v3 and Zero v5, with J2 turned, built 2026-12-10 and fit the kit's case
 
 The user's idea (2026-11-15): an amplifier in place of Q1, fed the
 converter's bits through a filter on the adapter.
@@ -544,7 +544,7 @@ Owed:
   a full-scale clip clips at the trimmer's top. R6 is the user's to
   mark not fitted in KiCad: done on both.
 - SuperMini v3 and Zero v5 (the user, 2026-11-30), ordered the same
-  day, not built. The same circuit, R6 and R7 marked not fitted, +5 V 0.4 mm
+  day. The same circuit, R6 and R7 marked not fitted, +5 V 0.4 mm
   wide from the socket to the module's pad and on to J2. Drawn first
   40.4 mm wide, as the boards without the filter, with J2 along the
   edge: the amplifier's board, 24 mm long from its header, then
@@ -552,8 +552,13 @@ Owed:
   J2 is turned by 90° and the amplifier lies across the clock.
   Both are drawn so, J2 a row along the clock with the filter under
   it: SuperMini v3 48.8 mm wide (v2 is 47.0), Zero v5 49.8 (v4 is
-  46.2). Owed: both built, and that each fits its case with the
-  amplifier on; the
+  46.2). Both built (the user, 2026-12-10) and a success: the
+  amplifier goes on top of the adapter and all of it fits the kit's
+  case under the kit's own lid, a speaker of 27 to 30 mm in the lid's
+  ring, no raised lid needed. J2's plastic
+  need not come off if it is low enough: with a standard header whose
+  plastic measures 2.45 mm the lid closes; a low-profile header would
+  be better. Owed: the
   thermometer steady while a clip plays on the line (GPIO20's track
   passes the NTC's on the SuperMini, a millimetre off).
 

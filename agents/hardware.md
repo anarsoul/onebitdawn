@@ -252,6 +252,8 @@ and its figures are `bench/pdm-amp.md`. The adapters with the filter
 work (the user, 2026-11-30), with the divider's resistor to ground
 (R6) left off, as not loud enough with it; the amplifier is soldered
 under the adapter, the lid's speaker holder being in the way above.
+On SuperMini v3 and Zero v5, with J2 turned, it goes on top and the
+kit's own lid closes (the user, 2026-12-10).
 
 - Push-pull, at rest driven low. The tones' LEDC is silent there at a
   duty of 0 %, and a clip's stream goes out with no inverter, its
