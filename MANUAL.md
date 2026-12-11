@@ -37,7 +37,7 @@ firmware version, the network and the address the clock got.
 
 | variable | meaning | default |
 | --- | --- | --- |
-| `WIFI_SSID`, `WIFI_PASSWORD` | network to join; may be left empty, see provisioning | empty |
+| `WIFI_SSID`, `WIFI_PASSWORD` | network to join; may be left empty, see "First boot without a network" | empty |
 | `TZ_RULE` | the timezone as a POSIX TZ rule: `PST8PDT,M3.2.0,M11.1.0`, `CET-1CEST,M3.5.0,M10.5.0/3`, or `<-07>7` for a fixed UTC-7 (POSIX only here: the sign after a name counts west, and `UTC+3` would be UTC-3) | UTC |
 | `TZ_OFFSET_MINUTES` | the older variable, minutes east of UTC, stored as a fixed rule (`-420` is `<-07>7`); `TZ_RULE` wins if both are set | 0 |
 | `API_TOKEN` | bearer token for the scripts and the API's protected keys | none |
@@ -54,7 +54,7 @@ A clock built without `WIFI_SSID`, or one whose two buttons are held for
 and the setup form is at `http://192.168.4.1/`; a phone's sign-in sheet
 opens it by itself. Pick the network from the scan or type a hidden
 one, set the timezone and hostname, save. The clock stores the record
-and reboots into the network. Hold both buttons 10 s again to go back
+and reboots into the network. Hold both buttons for 10 s again to go back
 to the access point if the password was wrong.
 
 ### Updates over the LAN
@@ -81,7 +81,7 @@ update image, `onebitdawn-ota-*.bin`, from one of three places:
 Then install it, either way:
 
 - **From the browser.** Open the clock's System page,
-  `http://<ip>/system`. Choose the `.bin` file and press Upload; the
+  `http://<ip>/system`. Choose the `.bin` file and press `Upload`; the
   clock then shows a four-digit PIN on its panel for a minute, and
   the page asks for it. The panel is dark for the write,
   and the page waits for the clock to come back.
@@ -108,7 +108,7 @@ kept.
 
 If a clip ever hangs the clock while it plays, the clock resets itself
 and from then on rings and previews in notes only (a clip's melody as
-the beeps), so the alarm still sounds. The clock page says "Clips
+the beeps), so the alarm still sounds. The Clock page says "Clips
 paused" above the alarm sound while that holds, `/api` has
 `clips_paused`, and Home Assistant shows a "Clips paused" problem. A firmware update, a new clip
 pack or a power cycle brings the clips back.
@@ -124,7 +124,7 @@ has it as `onebitdawn-clips-<tag>.bin`.
 `onebitdawn-clips-speaker-<tag>.bin` is the same eight made for a
 clock with a speaker in the buzzer's place, the bass left in and a
 gentler limiter, and a ninth,
-"Starlight and Aurora", which a buzzer cannot say.
+"Starlight and Aurora", which a buzzer cannot reproduce.
 `onebitdawn-clips-amplifier-<tag>.bin` is that pack for a speaker on
 an amplifier at the line output: the amplifier has a volume to turn
 up, so its clips are some 6 dB quieter and without the clicks a
@@ -172,7 +172,7 @@ pack in use and uploads one with the PIN from the panel, or:
 API_TOKEN='…' scripts/clips.sh <ip> mine.bin          # upload; without a file, the default pack is made and sent
 espflash write-bin 0x2e0000 mine.bin && espflash reset   # or over USB
 ```
- The clock checks a pack (a SHA-256
+The clock checks a pack (a SHA-256
 at its end) when it is uploaded and at every boot, and restarts after
 an upload. A clip in a version of its format the firmware does not
 play (made by a newer converter, or a very old one) is skipped: the
@@ -182,51 +182,58 @@ them back. A clock at a release candidate up to v0.5-rc5 refuses such a pack who
 writing it, and is left with the note melodies until the next upload:
 update the firmware, or convert the clip again. `onebitdawn-pack`
 does not put such a clip into a pack. The alarm sound is stored by its name (the one `/api` has, which the
-pack maker shows as Name), so an alarm keeps its sound through a new
-pack that still has that clip, wherever in the list; a sound that is
-no longer there is the beeps.
+pack maker shows as `Name`), so an alarm keeps its sound through a new
+pack that still has that clip, wherever in the list; when the sound
+is no longer there, the alarm rings with the beeps.
 
 <p align="center">
   <img src="screenshots/clips.png" width="320" alt="The Clips page: the pack in use, its clips and the upload">
 </p>
 
 Sampled sound takes the most room: 17 KB of the pack a second at
-16 kHz for what a `.wav` becomes, its samples of 16 bits kept in
-about a byte each (each as what is left of it after the samples
-before it have predicted it). `format=pcm16` keeps the 16 bits as
-they are, 32 KB a second; `format=adpcm` is IMA ADPCM, 8 KB a second
-and audibly rougher; `format=pcm` is 8 bits, 16 KB. A module's
-16-bit samples are kept the first way too, where the clock has the
-time to decode them: a short sample, and those of a tune with too
-many of them sounding at once, are kept as they are, which the pack
-maker says of a clip. `samples=packed` has them all the first way,
-`samples=16` keeps them all as they are and `samples=8` cuts them to
-8 bits. A clock at v0.5 or
-before plays only ADPCM, 8-bit PCM and 8-bit samples, and refuses a
-pack with anything else in it: for one, choose v0.5 on the page, which
-makes those and refuses the options for the others, or give the
-command `--firmware 0.5`. Its module player has no effect R (the
-retrigger with a volume change) either: a pack for v0.5 has E9 in its
-place where the R changes no volume, and the maker names any other
-as not played, and the effects H (the global volume slide), E6 (the
-pattern loop), EE (the pattern delay), 7 (the tremolo), T (the
-tremor), X (the extra fine portamento), L (the envelope's position)
-and E5 (the finetune), which it has not either.
-Of an instrument of several samples it plays the first for every
-note, and an instrument's own vibrato as a sine whatever its
-waveform, and the maker says so.
-Nor has it FastTracker's Amiga frequency table: a module on it is
-played on the linear one, its notes where they should be and its
-slides and vibratos wider or narrower than the module's, and the
-maker says so.
+16 kHz for what a `.wav` becomes, its 16-bit samples kept in about a
+byte each (each stored as the difference from what the samples before
+it predict). `format=pcm16` keeps the 16 bits as they are, 32 KB a
+second; `format=adpcm` is IMA ADPCM, 8 KB a second and audibly
+rougher; `format=pcm` is 8 bits, 16 KB.
+
+A module's 16-bit samples are kept the first way too, where the clock
+has the time to decode them. A short sample, and the samples of a
+tune with too many of them sounding at once, are kept as they are,
+and the pack maker says so for such a clip. `samples=packed` keeps
+them all the first way, `samples=16` keeps them all as they are and
+`samples=8` cuts them to 8 bits.
+
+A clock at v0.5 or before plays only ADPCM, 8-bit PCM and 8-bit
+samples, and refuses a pack with anything else in it. For such a
+clock, choose v0.5 on the page, which makes those and refuses the
+options for the others, or give the command `--firmware 0.5`. The
+module player of v0.5 also lacks some of what a later one has, and
+the pack maker says so for each clip it concerns:
+
+- The effect R (the retrigger with a volume change). A pack for v0.5
+  has E9 in its place where the R changes no volume, and the maker
+  names any other R as not played.
+- The effects H (the global volume slide), E6 (the pattern loop), EE
+  (the pattern delay), 7 (the tremolo), T (the tremor), X (the extra
+  fine portamento), L (the envelope's position) and E5 (the
+  finetune). The maker names them as not played.
+- Instruments of several samples: it plays the first sample for
+  every note.
+- An instrument's own vibrato: it plays it as a sine whatever its
+  waveform.
+- FastTracker's Amiga frequency table: a module that uses it is
+  played on the linear one, with its notes where they should be and
+  its slides and vibratos wider or narrower than the module's.
 
 For a speaker the page and the command (`--limiter`) also ask how
 loud the clip of a tracker module or a ZX Spectrum tune is to be: `loudest` pushes the limiter
 as hard as a buzzer wants it, which a speaker gives as clicks and
 overdrive under a loud tune; `loud`, `cleaner` and `cleanest` are
 each quieter with fewer of them, the last some 6 dB under the first
-and next to clean; it is the default, the loudest being for a speaker
-with no volume to turn up. A clip's own `knee=` goes before it. A ZX Spectrum beeper tune is
+and nearly clean. `cleanest` is the default; `loudest` is for a
+speaker with no volume to turn up. A clip's own `knee=` option takes
+precedence over this choice. A ZX Spectrum beeper tune is
 recorded from a tape with `scripts/zxbeeper.py` (it needs SkoolKit)
 and its `.bpr` goes into a pack as it is.
 
@@ -241,7 +248,7 @@ a clock; a pack, where there is one, takes their place.
 
 The easiest first flash needs no toolchain: open
 <https://anarsoul.github.io/onebitdawn/> in Chrome or Edge with the
-clock on USB, pick a release and press Install. The page is ESP Web
+clock on USB, pick a release and press `Connect and install`. The page is ESP Web
 Tools over Web Serial; it writes the bootloader, the partition table,
 an erased `otadata`, the firmware and the default clip pack, leaving
 the settings partition alone, so a reflash keeps the settings unless you take the erase it
@@ -265,7 +272,7 @@ fetch and install it. The images are built with:
 | setting | value in the prebuilt images |
 | --- | --- |
 | network | none: the clock boots as an access point, see above |
-| timezone | `<-07>7`, Vancouver (UTC-7, permanent since BC stopped changing clocks), no daylight saving. For another zone open `/settings` and press "Use this browser's zone", or type a POSIX TZ rule or a plain offset such as `UTC+3` |
+| timezone | `<-07>7`, Vancouver (UTC-7, permanent since BC stopped changing clocks), no daylight saving. For another zone open `/settings` and press `Use this browser's zone`, or type a POSIX TZ rule or a plain offset such as `UTC+3` |
 | API token | none: set one on `/system` for the scripts |
 | everything else | the defaults: brightness cap 50 %, access point password `onebitdawn` |
 
@@ -322,7 +329,7 @@ A clock with no address yet shows `no1P` instead.
 Any press ends a ringing alarm or the IP display.
 
 The clock serves five pages, linked to each other at the top of each,
-in the browser's light or dark:
+in the browser's light or dark theme:
 
 <p align="center">
   <img src="screenshots/clock-light.png" width="31%" align="top" alt="The clock page in the light theme">
@@ -331,40 +338,44 @@ in the browser's light or dark:
 </p>
 
 - `http://<ip>/`: the alarm (armed, time, days, skip the next one,
-  the melody with Play and Stop) and the display (colour and
-  brightness), saved together with Save, then the status: the
+  the alarm sound with `Play` and `Stop`) and the display (colour and
+  brightness), saved together with `Save`, then the status: the
   firmware version and slot, the network and its signal, the broker,
   the room reading, the local time and the uptime.
-- `/settings`: the timezone (a POSIX TZ rule, or a plain offset as
-  `UTC+3` or `GMT-3:30`, east positive, which is stored as the rule
-  `<+03>-3`; in a rule itself POSIX counts the sign west, so `MSK-3`
-  is UTC+3; the button beside it
-  fills in the browser's own zone, and the line under the form shows
-  the local time the rule gives), 12/24 hour, the temperature on the
-  panel and the thermometer's offset, the hostname, and the Wi-Fi
-  transmit power (2 to 16 dBm, 16 by default; `tx_power` in `/api`).
-  Lower it only for a clock whose antenna needs less: with too little
-  the clock may not reach the network; then hold both buttons for
-  10 s, and set it again on the access point's setup page. Last is
-  the sound output (`output` in `/api`: `buzzer`, `line` or `split`):
-  the buzzer, or, for a clock with an amplifier wired to GPIO20, that
-  pin, or, for one that has both, the note melodies on the buzzer and
-  the clips on the amplifier. On a clock without an amplifier the
-  second choice is silence and the third silent clips; it takes
-  effect at the next sound. On the amplifier the note melodies and
-  Trantor are not played at the full swing the buzzer gets, which
-  is far louder than the other clips: "Beeps volume on amplifier"
-  (`beep_volume` in `/api`: `quietest`, `quiet`, the default,
-  `loud` or `loudest`) is how loud they are against the clips;
-  the amplifier's own volume is for all of them. The loudest is as
-  loud as the three channels of a ZX Spectrum tune at their top
-  together. The page lets it be changed only while the output is
-  not the buzzer. With either of the two, GPIO10 is the
-  amplifier's shutdown pin: high while a sound plays there and low
-  otherwise, so the amplifier is silent at rest (the wiring is
-  `README.md`'s "The amplifier"); an amplifier with nothing wired to it works as
-  well, always on. The access
-  point itself always transmits at 11 dBm.
+- `/settings`:
+  - The timezone: a POSIX TZ rule, or a plain offset such as `UTC+3`
+    or `GMT-3:30`, east positive, which is stored as the rule
+    `<+03>-3`. In a rule itself POSIX counts the sign west, so `MSK-3`
+    is UTC+3. The `Use this browser's zone` button fills in the
+    browser's own zone, and the line under the form shows the local
+    time the rule gives.
+  - `12-hour clock`, the temperature on the panel, the thermometer's
+    offset and the hostname.
+  - `Wi-Fi transmit power`: 2 to 16 dBm, 16 by default (`tx_power` in
+    `/api`). Lower it only for a clock whose antenna needs less: with
+    too little the clock may not reach the network. If that happens,
+    hold both buttons for 10 s and set it again on the access point's
+    setup page. The access point itself always transmits at 11 dBm.
+  - `Sound output` (`output` in `/api`: `buzzer`, `line` or `split`):
+    the buzzer; or the amplifier, for a clock with one wired to
+    GPIO20; or the note melodies on the buzzer and the clips on the
+    amplifier, for a clock that has both. On a clock without an
+    amplifier the second choice is silence and the third is silent
+    clips. A change takes effect at the next sound. With either
+    amplifier choice GPIO10 is the amplifier's shutdown pin: high
+    while a sound plays there and low otherwise, so the amplifier is
+    silent at rest (the wiring is in `README.md`, "The amplifier").
+    An amplifier with nothing wired to its shutdown pin works as
+    well, always on.
+  - `Beep volume on the amplifier` (`beep_volume` in `/api`:
+    `quietest`, `quiet`, `loud` or `loudest`; `quiet` is the
+    default): how loud the note melodies and Trantor are against the
+    other clips. On the amplifier they are not played at the full
+    swing the buzzer gets, which is far louder than the other clips;
+    the amplifier's own volume is for all of them. `loudest` is as
+    loud as the three channels of a ZX Spectrum tune at their top
+    together. The page lets it be changed only while the output is
+    not the buzzer.
 - `/ha`: the MQTT broker for Home Assistant, see below.
 - `/clips`: the clip pack in use and the upload of another, see
   "Clip packs" above.
@@ -381,7 +392,7 @@ two hostnames: the clock does not check that its name is free, and
 does not take another when it is not. Two clocks left at the default
 `clock` both answer for `clock.local`, and the name leads to one or
 the other from one lookup to the next; set each one's hostname on
-its settings page (or in the setup form) and the names are apart. On a
+its Settings page (or in the setup form) and the names are apart. On a
 router that keeps DHCP names the name works bare or with the
 router's suffix as well.
 
@@ -394,7 +405,7 @@ it is back; the clock goes on keeping the time and rings its alarm,
 and a reset that falls due while the alarm rings waits for it to end.
 A router that never answers a ping resets nothing. The clock never
 turns into the access point by itself: that is the 10 s hold of both
-buttons, or the system page.
+buttons, or the System page.
 
 The clock answers a browser only under its own address or its
 hostname, alone or with `.lan` or `.local` (`http://clock.lan/`), and
@@ -412,14 +423,20 @@ is an example that sets a whole configuration in one request.
 Fill in the Home Assistant page, `http://<ip>/ha` (or build with
 `MQTT_HOST`, `MQTT_USER` and `MQTT_PASSWORD`) with the address of an
 MQTT broker Home Assistant is on, and the clock appears under the MQTT
-integration as a device named after its hostname, with no YAML: the
-colour, brightness, alarm time, armed, skip, days, melody, 12 hour
-clock, panel temperature and thermometer offset as entities you can
-set, the room temperature, light, signal, uptime and self-heals as
-sensors, a binary sensor that is on while the alarm rings, another
-that is on while the clips are paused, and
-buttons to play the melody, silence it or a ringing alarm, and reload
-the clock. The broker must speak MQTT 5 (Mosquitto 1.6 and later, which includes the
+integration as a device named after its hostname, with no YAML. It
+has:
+
+- entities you can set: the colour, the brightness, the alarm's time,
+  armed state, skip, days and melody, the 12 hour clock, the
+  temperature on the panel and the thermometer's offset;
+- sensors: the room temperature, the light, the signal, the uptime
+  and the self-heal resets;
+- two binary sensors: one is on while the alarm rings, the other
+  while the clips are paused;
+- buttons to play the melody, to silence it or a ringing alarm, and
+  to reload the clock.
+
+The broker must speak MQTT 5 (Mosquitto 1.6 and later, which includes the
 Home Assistant add-on, does); the connection is plain, not TLS, so
 give the clock a broker user of its own. Everything is under
 `onebitdawn/clock-xxxxxx/` (the last three bytes of the MAC):
@@ -440,11 +457,12 @@ hostname, the token and the broker itself cannot.
 
 ## Development
 
-The repository is a two-member workspace: the firmware is the root
-package and `core/` is the hardware-independent half, a `no_std`
+The repository is a three-member workspace: the firmware is the root
+package, `core/` is the hardware-independent half, a `no_std`
 library with the display encoder, the settings record, the form and
-page builders, the UI state machine and the sensor tables. Its tests
-run on the host:
+page builders, the UI state machine and the sensor tables, and
+`tools/pack/` is the pack maker. The tests of `core/` run on the
+host:
 
 ```sh
 cargo build --release
@@ -457,12 +475,13 @@ Plain `cargo test` does not work: `.cargo/config.toml` aims every
 cargo command at the chip, which is why the alias passes a host
 target.
 
-The CI workflow runs the same four commands, with clippy warnings as
-errors, and builds the prebuilt image described above; the release
+The CI workflow runs these four commands, with clippy warnings as
+errors, then the pack maker's tests (`cargo pack-test`) and the size
+check (`scripts/sizes.sh`), and builds the prebuilt image described above; the release
 workflow does the same for a tag and publishes the images and the web
 installer (`docs/index.html`, served from the `gh-pages` branch).
 
-`ARCHITECTURE.md` describes how the firmware is put together: the two
+`ARCHITECTURE.md` describes how the firmware is put together: the
 crates, the tasks and what passes between them. `AGENTS.md` is the guide to working on the code: the rules, the
 hardware facts that bite, the timing rules of the scan path and the
 sizes that must be kept. The `agents/` directory has the detail

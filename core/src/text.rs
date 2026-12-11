@@ -225,6 +225,10 @@ text! {
     timezone: &'static str,
     timezone_field: &'static str,
     browser_zone: &'static str,
+    /// What `/tz.js` says of a zone it finds no rule for, `{0}` the
+    /// zone; the page hands it over in the `data-e` of the element it
+    /// is written into.
+    js_no_zone: &'static str,
     twelve_hour: &'static str,
     temperature: &'static str,
     temp_on_panel: &'static str,
@@ -362,7 +366,7 @@ pub static EN: Lang = Lang {
     needs_token: "Nothing was saved: the network is set with the token.",
     broker_password: "Nothing was saved: a new broker needs its password typed again.",
 
-    firmware: Tpl("Firmware {0} in {1}."),
+    firmware: Tpl("Firmware {0} in slot {1}."),
     update: "Update",
     wifi_none: "Wi-Fi: no network stored.",
     wifi_on: Tpl("Wi-Fi <b>{0}</b>, {1} dBm."),
@@ -403,7 +407,8 @@ pub static EN: Lang = Lang {
     timezone: "Timezone",
     timezone_field: "Timezone, POSIX rule or UTC±N",
     browser_zone: "Use this browser's zone",
-    twelve_hour: "12 hour clock",
+    js_no_zone: "This browser's zone, {0}, has no rule the clock can use. Type one.",
+    twelve_hour: "12-hour clock",
     temperature: "Temperature",
     temp_on_panel: "Temperature on the panel",
     temp_show: ["Off", "Celsius", "Fahrenheit"],
@@ -418,9 +423,9 @@ If that happens, hold both buttons for 10 s: the clock's own access point starts
     ),
     sound: "Sound",
     sound_output: "Sound output",
-    outputs: ["Buzzer (GPIO5)", "Amplifier (GPIO20)", "Notes: buzzer, clips: amp"],
+    outputs: ["Buzzer (GPIO5)", "Amplifier (GPIO20)", "Notes: buzzer, clips: amplifier"],
     output_note: "Choose whichever is fitted in your clock.",
-    beep_volume: "Beeps volume on amplifier",
+    beep_volume: "Beep volume on the amplifier",
     beep_volumes: ["Quietest", "Quiet", "Loud", "Loudest"],
     beep_note: "How loud the note melodies and Trantor are on an amplifier, against the other clips.",
 
@@ -440,7 +445,7 @@ If that happens, hold both buttons for 10 s: the clock's own access point starts
     upload: "Upload",
     js_no_answer: "The clock did not answer.",
     js_lost: "Request failed: connection lost.",
-    js_back_up: "Back up: firmware {0} in {1}, clips: {2}.",
+    js_back_up: "The clock is back: firmware {0} in slot {1}, clips: {2}.",
     js_not_back: "The clock has not come back; check it.",
     js_waiting: "{0}. Waiting for the clock to come back.",
     js_choose: "Choose a file.",
@@ -459,8 +464,8 @@ If that happens, hold both buttons for 10 s: the clock's own access point starts
     reboot: "Reboot",
     access_point: "Access point",
     js_token_rule: "A token is 8 to 32 printable characters without spaces.",
-    js_clear_token: "Clear the token? The scripts will be refused until one is set again.",
-    js_leave: "Leave the network? The clock becomes an access point until a network is saved there, or both buttons are held for ten seconds.",
+    js_clear_token: "Clear the token? Requests that use the token are refused until one is set again.",
+    js_leave: "Leave the network? The clock becomes an access point until a network is saved there, or both buttons are held for 10 s.",
     js_join: "{0}. Join the clock's own network and open http://192.168.4.1/.",
 
     clip_pack: "Clip pack",
@@ -476,7 +481,7 @@ A pack needs the clock flashed once over USB or from the web installer.",
     upload_note_pack: "Uploading asks for a PIN, which the clock then shows on its panel. The panel goes dark while the pack is written, and the clock restarts. Do not unplug.",
 
     setup_title: "onebitdawn setup",
-    setup_intro: "The clock has no network to join, or was asked to wait for one. Give it yours and it restarts into it.",
+    setup_intro: "The clock has no network to join, or was asked to wait for one. Enter your network: the clock restarts and joins it.",
     setup_no_network: "Nothing was saved: no network was named, or a secured network was given no password.",
     nothing_saved: "Nothing was saved.",
     open: ", open",
@@ -497,7 +502,7 @@ A pack needs the clock flashed once over USB or from the web installer.",
         "The clock restarts now and joins <b>{0}</b>. Join that network yourself and open \
 <a href=\"http://{1}/\">http://{1}/</a>, or the address the clock shows when both buttons are held.",
     ),
-    saved_note: "If it does not appear within a minute the password was wrong: the panel stays blank, and holding both buttons for ten seconds brings this page back.",
+    saved_note: "If the clock does not appear on the network within a minute, the password was wrong and the panel stays blank. Hold both buttons for 10 s to bring this page back.",
 };
 
 #[cfg(test)]

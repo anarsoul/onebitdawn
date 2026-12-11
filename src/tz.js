@@ -115,7 +115,7 @@ if (typeof document != 'undefined') (function () {
       var f = z.form;
       if (f && f.oninput) f.oninput();
     } catch (e) {
-      zn.textContent = e.message || 'could not read ' + zone;
+      zn.textContent = (zn.getAttribute('data-e') || '').replace('{0}', zone);
     }
   };
 })();

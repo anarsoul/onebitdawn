@@ -166,13 +166,13 @@
         </div>
         <p class="small">
           What the alarm's clips are made for: the kit's buzzer, or a speaker, in the buzzer's place
-          or on an amplifier at the line output. A speaker's have the bass left in, and one clip more.
-          In the buzzer's place its loudness is fixed, and the clips are made as loud as they go;
+          or on an amplifier at the line output. The clips for a speaker have the bass left in, and there is one clip more.
+          In the buzzer's place its loudness is fixed, and the clips are made as loud as possible;
           an amplifier has a volume to turn up, and its clips are quieter and cleaner.
         </p>
         <p class="notice" id="lineout" hidden>
           <strong>An amplifier at the line output</strong> also needs the output chosen on the clock's
-          settings page, or it stays silent.
+          Settings page, or it stays silent.
         </p>
       </li>
       <li>
@@ -196,7 +196,7 @@
             <li>Hold the <strong>BOOT</strong> button on the module while plugging it in, then try again.
               After installing that way, unplug the clock and plug it in again to start it.</li>
             <li>Try another cable: many carry power only.</li>
-            <li>Close anything else that has the port open, a serial monitor for one.</li>
+            <li>Close anything else that has the port open, such as a serial monitor.</li>
             <li>On Linux your user needs access to <code>/dev/ttyACM0</code>, usually through the
               <code>dialout</code> or <code>uucp</code> group.</li>
           </ul>
@@ -223,7 +223,7 @@
   <h2>What the image is configured with</h2>
   <dl>
     <dt>Network</dt><dd>None: the clock starts as an access point, see the first boot below.</dd>
-    <dt>Timezone</dt><dd>UTC&minus;7 (Vancouver). Set yours in the setup form or on the settings page.</dd>
+    <dt>Timezone</dt><dd>UTC&minus;7 (Vancouver). Set yours in the setup form or on the Settings page.</dd>
     <dt>API token</dt><dd>None: updates go from the clock's pages with the PIN on its panel. Set a token on <code>http://&lt;ip&gt;/system</code> to use the scripts.</dd>
     <dt>Everything else</dt><dd>The defaults: brightness up to 50 %, access point password <code>onebitdawn</code>.</dd>
   </dl>
@@ -233,7 +233,7 @@
     <li>The panel shows <code>AP</code>: the clock is a Wi-Fi access point named <code>clock-xxxx</code>, password <code>onebitdawn</code>.</li>
     <li>Join it from a phone. The setup form opens by itself; if it does not, go to <code>http://192.168.4.1/</code>.</li>
     <li>Pick your network, type its password, set the timezone and a hostname, and save. The clock joins the network and shows the time.</li>
-    <li>To get back to the access point later, hold both buttons for 10 seconds.</li>
+    <li>To get back to the access point later, hold both buttons for 10 s.</li>
   </ol>
 
   <footer>

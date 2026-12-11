@@ -172,10 +172,16 @@ from `http://<ip>/update`; its settings survive the update.
   are no louder than the other clips (on `next`, for the release
   after v0.5): they go through the chip's converter as samples at a
   level, where they were the pin from rail to rail, some 15 dB over
-  the amplifier's pack. The level is a setting, "Beeps volume on
-  amplifier" on the settings page and `beep_volume` in `/api`:
+  the amplifier's pack. The level is a setting, `Beep volume on the amplifier` on the
+  Settings page and `beep_volume` in `/api`:
   `quietest`, `quiet` (the default), `loud` or `loudest`. The buzzer's
   sounds are as they were.
+- The wording of the pages, the manual, the README and the two web
+  pages follows one convention (`AGENTS.md`, "Writing user-facing
+  text"). On the clock's pages: `12-hour clock`,
+  `Notes: buzzer, clips: amplifier`, the firmware's line names its
+  slot, times are "10 s", and a browser zone with no rule is said in
+  a sentence. Nothing a setting does has changed.
 
 ### Removed
 

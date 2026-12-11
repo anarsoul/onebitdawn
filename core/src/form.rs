@@ -627,17 +627,19 @@ impl<T: core::fmt::Display> core::fmt::Display for OrNull<T> {
 
 /// The timezone field of the settings page and the setup form: the rule, and a button that fills
 /// it from the browser's own zone through `/tz.js` (`src/tz.js`), which
-/// then says which zone that was in the `<small>` after it. `TZ_SCRIPT`
+/// then says which zone that was in the `<small>` after it, or the
+/// phrase in its `data-e` when the zone has no rule. `TZ_SCRIPT`
 /// loads the script after the form, so the three elements exist.
 fn write_tz_field(out: &mut impl core::fmt::Write, t: &Lang, s: &Settings) -> core::fmt::Result {
     write!(
         out,
         "<label>{} <input type=text name=tz id=z maxlength={} value=\"{}\"></label>\
-<button type=button id=b>{}</button> <small id=zn></small>",
+<button type=button id=b>{}</button> <small id=zn data-e=\"{}\"></small>",
         t.timezone_field,
         TZ_MAX,
         HtmlStr(s.tz.as_str()),
         t.browser_zone,
+        HtmlStr(t.js_no_zone),
     )
 }
 
@@ -2510,7 +2512,7 @@ mod tests {
         assert!(out[1].contains(r#"<select name=output onchange="this.form.beep_volume.disabled=this.value=='buzzer'">"#));
         for output in [AudioOut::Line, AudioOut::Split] {
             let amp = pages(&Settings { output, beep_volume: BeepVolume::Loudest, ..Settings::DEFAULT }, &status(true), Note::None);
-            assert!(amp[1].contains("<label>Beeps volume on amplifier <select name=beep_volume><option value=quietest>Quietest</option>"), "{output:?}");
+            assert!(amp[1].contains("<label>Beep volume on the amplifier <select name=beep_volume><option value=quietest>Quietest</option>"), "{output:?}");
             assert!(amp[1].contains("<option value=loudest selected>Loudest</option></select>"), "{output:?}");
         }
         // One form with Save under both fieldsets; the display's

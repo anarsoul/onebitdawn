@@ -38,7 +38,7 @@ What the clock does:
   <img src="screenshots/home-assistant.png" width="31%" align="top" alt="The Home Assistant page: the MQTT broker">
 </p>
 
-The clock's pages, in the browser's light or dark; the manual has
+The clock's pages, in the browser's light or dark theme; the manual has
 all of them.
 
 [`MANUAL.md`](MANUAL.md) is the manual: building the firmware from
@@ -228,7 +228,7 @@ the link worse, not better, and the clock may fail to join its network
 at all. The clock's own access point always transmits at a low power,
 11 dBm, whatever the setting, so it can be reached either way. If the
 clock does not connect to your network, hold both buttons for 10 s to
-put it back into the access point, and choose a lower transmit power
+put it back into the access point, and lower `Wi-Fi transmit power`
 on the setup form at `http://192.168.4.1/`; go down a step at a time
 until it connects.
 
@@ -251,8 +251,8 @@ What the adapter connects:
 | GND | 8 | GND | ground, and J2's A− and GND |
 
 The HU-058D has driver 1's clock on socket pin 14 and not 16, so on a
-D board the two should need joining: R7, a 0 Ω link or a blob of
-solder across its pads, on the adapters that have it, or a short wire
+D board the two pins probably need to be joined: by R7, a 0 Ω link or a blob of
+solder across its pads, on the adapters that have it, or by a short wire
 from pin 14 to pin 16 on the older ones. That follows from the
 schematics; the HU-058D is untested.
 
@@ -269,7 +269,7 @@ Class D Audio Amplifier") and its copies, the CJMCU-832 among them: J2's pins ar
   <img src="pics/adapter_v3.jpg" width="80%" alt="A clock with its lid off: the SuperMini v3 adapter with a SuperMini Plus and its external antenna, the PAM8302 board on top of the adapter, and the speaker">
 </p>
 
-A clock built so, with its lid off: the `supermini_v3` adapter with a
+A clock built this way, with its lid off: the `supermini_v3` adapter with a
 SuperMini Plus and its external antenna, the amplifier's board on top
 of the adapter, across the clock, and the speaker, which the lid's
 ring holds once it is on.
@@ -298,17 +298,17 @@ ring holds once it is on.
    neither wire to ground. A speaker of 27 to 30 mm sits in the ring
    the kit's own lid has for one, and all of it fits the kit's case
    with that lid.
-5. On the clock's settings page set the sound output to the
-   amplifier, or to notes on the buzzer and clips on the amplifier
-   if the buzzer stays.
+5. On the clock's Settings page set `Sound output` to
+   `Amplifier (GPIO20)`, or to `Notes: buzzer, clips: amplifier` if
+   the buzzer stays.
 6. Use the clip pack made for an amplifier,
    `onebitdawn-clips-amplifier-<tag>.bin`: the default one is shaped
    for the buzzer and sounds thin on a speaker
    ([`MANUAL.md`](MANUAL.md), "Clip packs").
 
-The trimmer is the loudness; near its top the loudest clips may
+The trimmer sets the loudness; near its top the loudest clips may
 distort. The amplifier is shut down between sounds, by GPIO10, so it
-is silent at rest. How the filter was reckoned and what was measured
+is silent at rest. How the filter was calculated and what was measured
 is in [`speaker-mod/`](speaker-mod/README.md).
 
 ### The lid
@@ -344,7 +344,8 @@ from USB1 and the module from its own USB at the same time.
 
 No toolchain is needed: open the
 [web installer](https://anarsoul.github.io/onebitdawn/) in Chrome or
-Edge with the module on USB, pick a release and press Install. Or
+Edge with the module on USB, pick a release and press
+`Connect and install`. Or
 build from source, with Rust 1.100 or newer and
 [espflash](https://github.com/esp-rs/espflash) 4:
 

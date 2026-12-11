@@ -1829,3 +1829,28 @@ for more than twenty channels). Not fixed:
 - **Not played and named**: E3, the glissando, and a vibrato's or
   tremolo's waveform other than the sine (E4, E7); no module of the
   collection that converts uses either.
+
+## The texts held to the convention for user-facing text — built 2026-12-11; not seen on a clock
+
+`AGENTS.md` has the convention ("Writing user-facing text"). The
+README, the manual, `clips/README.md`, `speaker-mod/README.md`, the
+installer's and the pack maker's pages and `text::Lang` were read
+against it and reworded where they departed: controls named by their
+labels in backticks, "10 s" for a time, garbled or archaic sentences,
+the manual's `/settings` and Home Assistant paragraphs as lists, its
+stale "two-member workspace".
+
+On the pages: `12-hour clock`, `Beep volume on the amplifier`,
+`Notes: buzzer, clips: amplifier`, "Firmware … in slot …", the setup
+form's intro and its note after a save. `/tz.js` no longer words its
+own failure: the phrase is `Lang::js_no_zone`, handed over in the
+`data-e` of the element it is written into.
+
+Left as they were, by the user's decision: the names Home Assistant
+shows (`Melody`, `Skip next alarm`, `Reload`, `12 hour clock`) and
+the server's plain-text answers. Not read: `CHANGELOG.md`'s released
+sections, `speaker-mod/LOG.md`.
+
+Owed: the pages seen on a clock, the setup form on a phone's width
+with the longer option, and a zone with no rule (Africa/Casablanca)
+tried with the browser-zone button.

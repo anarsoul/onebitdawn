@@ -87,7 +87,7 @@ Tracker modules (.xm, .mod, .s3m), which the clock plays itself, up to
                   make a clip that needs a firmware after v0.5
 
 Commodore 64 tunes (.sid, PSID), whose code is run here to the point
-where the tune comes round:
+where the tune loops:
     song=N        which of the file's songs, from 1
     seconds=S     cut the tune here, loop or not
     mute=FRAMES   keep the voices' gates closed at the start, for a

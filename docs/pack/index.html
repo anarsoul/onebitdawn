@@ -170,7 +170,7 @@
           </select>
         </div>
         <p class="small">
-          The clock's own page says which, under its forms. A clock at v0.5 plays samples of 8 bits only, and refuses a pack with a clip of 16;
+          The clock's own page says which, under its forms. A clock at v0.5 plays 8-bit samples only, and refuses a pack with a clip that has 16-bit samples;
           its module player does not have every effect of a module either.
           A pack made for v0.5 plays on every later firmware.
         </p>
@@ -191,12 +191,12 @@
           </select>
         </div>
         <p class="small">
-          What the clock plays through, which the clips are shaped for: a buzzer has no bass and wants the level pushed hard;
-          a speaker, in the buzzer's place or on the line output's amplifier, plays the bass and wants neither.
+          What the clock plays through, which the clips are shaped for: a buzzer plays no bass and needs the level pushed hard;
+          a speaker, in the buzzer's place or on the line output's amplifier, plays the bass and needs no such push.
         </p>
         <p class="small" id="loudnessnote">
           How loud a clip of a tracker module or a ZX Spectrum tune is made is how hard its limiter is pushed: at its loudest it flattens the peaks,
-          which a speaker gives as clicks and overdrive under a loud tune; each step down is fewer of them and a quieter clip,
+          which a speaker plays as clicks and overdrive under a loud tune; each step down is fewer of them and a quieter clip,
           the cleanest some 6 dB under the loudest. A clip with a <code>knee</code> in its options keeps it.
         </p>
       </li>
@@ -231,7 +231,7 @@
   <ol class="plain">
     <li>Open the clock's Clips page, <code>http://&lt;the clock's address&gt;/clips</code>, on the network the clock is on.</li>
     <li>Choose the file this page gave you, type the PIN the panel shows, and upload.</li>
-    <li>The clock checks the pack, restarts and has the new sounds in its alarm list. An alarm keeps its sound if the new pack has a clip of the same name; if it has not, the alarm is the beeps until you choose another.</li>
+    <li>The clock checks the pack, restarts and has the new sounds in its alarm list. An alarm keeps its sound if the new pack has a clip of the same name; if it does not, the alarm rings with the beeps until you choose another.</li>
   </ol>
   <p class="small">
     A pack replaces the one the clock had: put everything you want to keep in it, the default clips too
@@ -247,9 +247,9 @@
   </p>
   <details>
     <summary>Tracker modules: <code>.xm</code>, <code>.mod</code>, <code>.s3m</code></summary>
-    <p class="small">The clock plays the module itself, up to 32 channels (twenty for a clock at v0.5); what a module uses that the player lacks is listed under the clip.</p>
+    <p class="small">The clock plays the module itself, up to 32 channels (20 for a clock at v0.5); what a module uses that the player lacks is listed under the clip.</p>
     <dl>
-      <dt><code>highpass=300</code></dt><dd>The bass cut's corner in Hz (100 for a speaker; 50 or so at the least), and <code>passes=1</code> how many times it is applied, 0 to 2.</dd>
+      <dt><code>highpass=300</code></dt><dd>The bass cut's corner in Hz (100 for a speaker; no lower than about 50), and <code>passes=1</code> how many times it is applied, 0 to 2.</dd>
       <dt><code>drive=160</code></dt><dd>What the limiter aims a peak at, 127 being full scale; more is louder and clips.</dd>
       <dt><code>release=5</code></dt><dd>How fast the limiter lets go, 1 to 15; lower is faster and louder (7 for the buzzer, 10 for a speaker).</dd>
       <dt><code>knee=100</code></dt><dd>The level the limiter starts at; above the tune's peaks it is off.</dd>
@@ -265,7 +265,7 @@
     <p class="small">The tune's own code is run here and the clock gets what it wrote to the SID chip, to the point where the tune loops. PSID files only; a tune for two chips is played with both by a firmware after v0.5, and a third chip is left out.</p>
     <dl>
       <dt><code>song=2</code></dt><dd>Which of the file's songs, from 1; the list beside a file with more than one writes it.</dd>
-      <dt><code>seconds=90</code></dt><dd>Cut the tune here; without it the clip ends where the tune comes round.</dd>
+      <dt><code>seconds=90</code></dt><dd>Cut the tune here; without it the clip ends where the tune loops.</dd>
       <dt><code>mute=2</code></dt><dd>Keep the voices silent for the first frames, for a tune that clicks as it starts.</dd>
       <dt><code>model=8580</code></dt><dd>The chip, 6581 or 8580, if not what the file says; <code>system=ntsc</code> or <code>pal</code> the machine.</dd>
       <dt><code>flat</code></dt><dd>No limiter, a plain gain set by <code>drive</code> (127 is full scale; 180 is 3 dB louder and clips the peaks). A speaker's default; <code>limiter</code> is the buzzer's, for either.</dd>
@@ -280,8 +280,8 @@
       <dt><code>machine=pentagon</code></dt><dd>Whose clock and frame rate, <code>pentagon</code> or <code>spectrum</code>, if the tone table guesses wrong; <code>clock=1773400</code> for another.</dd>
       <dt><code>chip=ym</code></dt><dd>A YM2149 and not an AY-3-8910.</dd>
       <dt><code>flat</code></dt><dd>The chip as it is, no limiter.</dd>
-      <dt><code>noise=11</code></dt><dd>The noise at so many sixteenths of its level; <code>noise-lowpass=3000</code> takes its hiss.</dd>
-      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>knee</code>, <code>tops</code>, <code>rate</code></dt><dd>As a module's; the knee is the nearest of fifteen the clip can say.</dd>
+      <dt><code>noise=11</code></dt><dd>The noise at so many sixteenths of its level; <code>noise-lowpass=3000</code> removes its hiss.</dd>
+      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>knee</code>, <code>tops</code>, <code>rate</code></dt><dd>As a module's; the knee is rounded to the nearest of the 15 values a clip can hold.</dd>
     </dl>
   </details>
   <details>
@@ -290,9 +290,9 @@
     <dl>
       <dt><code>seconds=20</code></dt><dd>Keep this much, faded out at the end, from <code>skip=5</code> seconds in.</dd>
       <dt><code>rate=8000</code></dt><dd>Samples a second: 16000 by default, 8000 for half the room, 31250 for twice it.</dd>
-      <dt><code>format=adpcm</code></dt><dd>IMA ADPCM, four bits a sample: half the room, audibly rougher, and what a pack for v0.5 gets.</dd>
+      <dt><code>format=adpcm</code></dt><dd>IMA ADPCM, 4 bits a sample: half the room, audibly rougher, and what a pack for v0.5 gets.</dd>
       <dt><code>format=pcm16</code></dt><dd>The 16 bits as they are: twice the room, nothing lost; not for v0.5.</dd>
-      <dt><code>format=pcm</code></dt><dd>Eight bits a sample: the room of the default and not its sound; any firmware plays it.</dd>
+      <dt><code>format=pcm</code></dt><dd>8 bits a sample: the same room as the default, with a poorer sound; any firmware plays it.</dd>
       <dt><code>highpass=900</code></dt><dd>The bass cut (100 for a speaker) and <code>passes=2</code> how many times.</dd>
       <dt><code>drive=20</code></dt><dd>The dB pushed into the limiter (10 for a speaker), 0 for none.</dd>
     </dl>

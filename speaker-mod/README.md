@@ -65,9 +65,9 @@ table are in [`LOG.md`](LOG.md).
 | level against 32 Ω direct | 0 dB | −5.3 dB | −5.5 dB |
 
 Calculated, with the supply at 5.0 V and nothing lost in Q1. The 32 Ω
-0.5 W speaker is the one to want: no RS, nothing that gets hot, and
+0.5 W speaker is the one to choose: no RS, nothing that gets hot, and
 the loudest. The 8 Ω one must never go in bare (625 mA), and its RS
-runs hot on any clip, which is in order.
+runs hot on any clip, which is expected.
 
 No firmware change. The pin stays at esp-hal's default drive
 strength: the strongest one was tried and made the collector's pulses
@@ -194,8 +194,8 @@ Nothing measured.
 `adapter/`, a PAM8302 board with its trimmer): it works.
 
 - R6 came off, as above.
-- The amplifier board on J2 as a header comes stands too high: it
-  meets the lid's speaker holder and the lid does not close. The
+- The amplifier board on J2, on a header as it comes, stands too
+  high: it meets the lid's speaker holder and the lid does not close. The
   header's plastic comes off once it is soldered to the adapter, and
   the board goes on top, down on the bare pins. With a 27 mm speaker
   the case closes. SuperMini v3 and Zero v5

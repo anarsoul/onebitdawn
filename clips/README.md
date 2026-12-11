@@ -64,7 +64,7 @@ cargo pack --clip clips/synchronization.pt3c mods/nq-synchronization.pt3:restart
 
 "lerka" (2012) by **n1k-o** (Oleg Nikitin), a chiptune written as a
 FastTracker 2 module for the key generators of the group TSRh; the
-module is signed `nq/skrju`, which is he, and titled
+module is signed `nq/skrju`, which is him, and titled
 `nq/skrju - lerka`. It is here with his permission, given to this
 project (2026-11-26). The music is his; copyright remains with its
 author, and nothing here grants any right to it beyond that.
@@ -74,7 +74,7 @@ pack maker makes of it for the clock's own player, with its defaults:
 the same patterns and samples rearranged, nothing rendered, labelled
 "Lera" on the clock's pages. One thing in the patterns is written
 another way: the module's drum rolls are the effect `R02`, which the
-player of a firmware up to v0.5 has not, and for such a clock the
+player of a firmware up to v0.5 does not have, and for such a clock the
 pack maker writes an `R` that changes no volume as `E9`, the same
 retrigger, which it has. This is that clip: a later firmware plays
 it to the same samples as it plays the module's own `R02`.
@@ -187,7 +187,7 @@ reserved.** The tune, its MIDI file
 (`mods/starlight-aurora.xm`) and the clip made of it are under these
 terms and not under the project's licence. There is no clip of it
 here: it is a soft piano under 350 Hz over a bass under 110, which a
-buzzer does not say, so only the pack for a clock with a speaker
+buzzer does not reproduce, so only the pack for a clock with a speaker
 (`scripts/speaker-clips.sh`) has it, made from the module.
 
 - **The notes** are the composer's MIDI file, with nothing arranged:
@@ -205,7 +205,7 @@ buzzer does not say, so only the pack for a clock with a speaker
   part measures as, a tone two octaves over the note, a click, and
   the note itself coming up late.
 - **The lead and the bass** are sines made in the script; the bass
-  has harmonics added, to be heard by on a small speaker.
+  has harmonics added, so that a small speaker makes it heard.
 - **The script** that writes the module, `mods/src/starlight_aurora.py`
   with `scripts/mkxm.py`, is the project's, under its licence, as is
   `scripts/surgenotes.py`, which renders the piano's notes (it needs
