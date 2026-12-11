@@ -11,7 +11,8 @@ so far. `ARCHITECTURE.md` is the firmware as it is.
 
 - [x] Screenshots of the web interface: six in `screenshots/`, from
   white-clock by headless Chromium, the network, the broker and its
-  user blurred (the user's choice); retaken 2026-11-20 on `v0.5-rc3`.
+  user blurred (the user's choice); retaken 2026-12-11 with the
+  reworded pages.
 - [x] Pictures of the board with the buzzer mod, in `pics/` (the
   user, 2026-11-17), retaken without RBE and the BAT42, which the
   scope showed change nothing: the mod is the diode and R5.
