@@ -568,6 +568,64 @@ release from that one on, with the newer one's data in flash:
   decoder (`adpcm::coefficients`) and never in a clip's table, so no
   encoder can fit it away. Keep it so; a table of fitted predictors
   alone cannot reach full scale from anywhere.
+- What a clock's owner reads (the pages, `MANUAL.md`, `README.md`,
+  `CHANGELOG.md`, the installer's and the pack maker's pages, the
+  pack maker's `--help` and errors, the plain-text answers of the
+  HTTP server, the names Home Assistant shows) is plain technical
+  English, as in the manual of a commercial appliance. See "Writing
+  user-facing text" below.
 - Tables copied from the reference docs (`BLOCKS`, `SEGMAP`, `COM_SEQ`,
   `IS_WIRE`) are verbatim; cite `3rdparty/HU-058_ESPHome/docs/` when
   changing anything near them.
+
+## Writing user-facing text
+
+The pages' labels, notes and notices, the manual, the README and the
+other texts the convention names are read by people setting up a
+clock, often not native English speakers, and the pages often on a
+phone. Write them the way a good appliance manual would:
+
+- Lead with what the setting does or what the reader should do, then
+  the detail: "Hold both buttons for 10 s: the clock starts its own
+  access point", not "Access point: both buttons, 10 s".
+- Use the standard terms instead of describing them: access point,
+  hostname, MQTT broker, POSIX TZ rule, UTC, NTP, dBm, OTA, GPIO,
+  PIN, API token. For the clock's own things use the one name it
+  has, the same everywhere: the panel, the upper and the lower
+  button, a clip, a clip pack, a note melody, the alarm armed or
+  skipped, the firmware and its image, the network (the page's word
+  for what the code calls the station).
+- Use normal English grammar: articles, possessives ("the clock's
+  name on the network", not "the name the clock is of"), and verbs.
+  The imperative for actions ("Choose a file", "Do not unplug") and
+  short noun phrases for labels and values ("Alarm time", "Wi-Fi
+  transmit power"). No contractions: "does not", "cannot". British
+  spelling in prose ("colour"); a key, a topic or a file name is
+  spelled as the code spells it (`set/color`).
+- One idea per sentence. A label is a few words, a note or a notice
+  one to three sentences: the pages are sized by the `form` tests,
+  and a phone shows little. The manual has the room for the rest.
+- Put numbers and units in, with a space between: "10 s", "8 to 32
+  printable characters", "{0} dBm". A value that varies is a `Tpl`'s
+  mark, in a place where the sentence needs no plural and is not
+  assembled from pieces (the rule under "Behaviour rules").
+- Say what happened, what was kept and what to do next: "Nothing was
+  saved: a new broker needs its password typed again", "The clock
+  did not answer; try again". No text reads a password or the
+  token back.
+- Say what the reader will see on the clock, since that is how they
+  check: the panel goes dark while an image is written, the degree
+  mark shows the alarm armed, the PIN appears on the panel.
+- Name a control exactly as the page labels it, in backticks in
+  Markdown: the `Use this browser's zone` button. A page's label
+  changed is the manual's changed in the same change.
+- The pages say nothing of `/api`; the manual is where a reader
+  learns of it.
+- Keep it accurate: rewording must not change what is claimed. When
+  in doubt about a number or behaviour, check the code or
+  `agents/behaviour.md`.
+
+Not bound by this: the log, code comments, `PLAN.md`, `HISTORY.md`,
+`ARCHITECTURE.md` and these agent notes, though the same plain style
+is welcome there. `/api`'s keys and JSON and the MQTT topics are
+fixed by "Compatibility", not by taste.
