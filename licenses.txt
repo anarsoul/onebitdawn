@@ -69,7 +69,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Overview
 --------
 
-- MIT License (162)
+- MIT License (165)
 - ISC License (4)
 - BSD Zero Clause License (3)
 - Apache License 2.0 (1)
@@ -101,7 +101,7 @@ BSD Zero Clause License
 ------------------------------------------------------------------------
 
 Used by:
-- xarxa-driver 0.1.0 (https://github.com/embassy-rs/xarxa.git)
+- xarxa-driver 0.2.0 (https://github.com/embassy-rs/xarxa.git)
 
 Copyright (C) YEAR by AUTHOR EMAIL
 
@@ -412,8 +412,6 @@ MIT License
 Used by:
 - futures-core 0.3.34 (https://github.com/rust-lang/futures-rs)
 - futures-sink 0.3.34 (https://github.com/rust-lang/futures-rs)
-- futures-task 0.3.34 (https://github.com/rust-lang/futures-rs)
-- futures-util 0.3.34 (https://github.com/rust-lang/futures-rs)
 
 Copyright (c) 2016 Alex Crichton
 Copyright (c) 2017 The Tokio Authors
@@ -1099,6 +1097,109 @@ MIT License
 ------------------------------------------------------------------------
 
 Used by:
+- zeroize 1.9.2 (https://github.com/RustCrypto/utils)
+
+Copyright (c) 2018-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------
+MIT License
+------------------------------------------------------------------------
+
+Used by:
+- universal-hash 0.6.1 (https://github.com/RustCrypto/traits)
+
+Copyright (c) 2019-2025 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------
+MIT License
+------------------------------------------------------------------------
+
+Used by:
+- ghash 0.6.0 (https://github.com/RustCrypto/universal-hashes)
+- polyval 0.7.3 (https://github.com/RustCrypto/universal-hashes)
+
+Copyright (c) 2019-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------
+MIT License
+------------------------------------------------------------------------
+
+Used by:
 - embedded-nal 0.9.0 (https://github.com/rust-embedded-community/embedded-nal)
 
 Copyright (c) 2020 Jonathan 'theJPster' Pallant
@@ -1468,6 +1569,7 @@ MIT License
 ------------------------------------------------------------------------
 
 Used by:
+- cmov 0.5.4 (https://github.com/RustCrypto/utils)
 - hybrid-array 0.4.15 (https://github.com/RustCrypto/hybrid-array)
 
 Copyright (c) 2022-2026 The RustCrypto Project Developers
@@ -1541,6 +1643,74 @@ Used by:
 - embedded-io-async 0.7.0 (https://github.com/rust-embedded/embedded-hal)
 
 Copyright (c) 2023 The embedded-io-async authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------
+MIT License
+------------------------------------------------------------------------
+
+Used by:
+- cpubits 0.1.1 (https://github.com/RustCrypto/utils)
+
+Copyright (c) 2023-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------
+MIT License
+------------------------------------------------------------------------
+
+Used by:
+- ctutils 0.4.9 (https://github.com/RustCrypto/utils)
+
+Copyright (c) 2025-2026 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -1895,33 +2065,32 @@ Used by:
 - embassy-hal-internal 0.4.0 (https://github.com/embassy-rs/embassy)
 - embassy-net-driver 0.2.0 (https://github.com/embassy-rs/embassy)
 - embassy-net 0.9.1 (https://github.com/embassy-rs/embassy)
-- embassy-sync 0.6.2 (https://github.com/embassy-rs/embassy)
 - embassy-sync 0.7.2 (https://github.com/embassy-rs/embassy)
 - embassy-sync 0.8.0 (https://github.com/embassy-rs/embassy)
+- embassy-sync 0.9.0 (https://github.com/embassy-rs/embassy)
 - embassy-time-driver 0.2.2 (https://github.com/embassy-rs/embassy)
 - embassy-time-queue-utils 0.3.2 (https://github.com/embassy-rs/embassy)
 - embassy-time 0.5.1 (https://github.com/embassy-rs/embassy)
 - embedded-nal-async 0.9.0 (https://github.com/rust-embedded-community/embedded-nal)
 - embedded-storage 0.3.2 (https://github.com/rust-embedded-community/embedded-storage)
-- esp-alloc 0.11.0 (https://github.com/esp-rs/esp-hal)
-- esp-backtrace 0.20.0 (https://github.com/esp-rs/esp-hal)
-- esp-bootloader-esp-idf 0.6.0 (https://github.com/esp-rs/esp-hal)
-- esp-config 0.8.0 (https://github.com/esp-rs/esp-hal)
-- esp-hal-procmacros 0.23.0 (https://github.com/esp-rs/esp-hal)
-- esp-hal 1.2.2 (https://github.com/esp-rs/esp-hal)
-- esp-metadata-generated 0.5.3 (https://github.com/esp-rs/esp-hal)
-- esp-phy 0.3.0 (https://github.com/esp-rs/esp-hal)
-- esp-println 0.18.0 (https://github.com/esp-rs/esp-hal)
-- esp-radio-rtos-driver 0.4.2 (https://github.com/esp-rs/esp-hal)
-- esp-radio 1.0.0-beta.1 (https://github.com/esp-rs/esp-hal)
-- esp-riscv-rt 0.15.0 (https://github.com/esp-rs/esp-hal)
-- esp-rom-sys 0.1.5 (https://github.com/esp-rs/esp-hal)
-- esp-rtos 0.4.0 (https://github.com/esp-rs/esp-hal)
-- esp-storage 0.10.0 (https://github.com/esp-rs/esp-hal)
-- esp-sync 0.3.0 (https://github.com/esp-rs/esp-hal)
-- esp-wifi-sys-esp32c3 0.3.0 (https://github.com/esp-rs/esp-wifi-sys)
-- esp32c3 0.33.0 (https://github.com/esp-rs/esp-pacs)
-- esp32c3 0.34.0 (https://github.com/esp-rs/esp-pacs)
+- esp-alloc 0.12.0 (https://github.com/esp-rs/esp-hal)
+- esp-backtrace 0.21.0 (https://github.com/esp-rs/esp-hal)
+- esp-bootloader-esp-idf 0.7.0 (https://github.com/esp-rs/esp-hal)
+- esp-config 0.9.0 (https://github.com/esp-rs/esp-hal)
+- esp-hal-procmacros 0.24.0 (https://github.com/esp-rs/esp-hal)
+- esp-hal 1.3.0 (https://github.com/esp-rs/esp-hal)
+- esp-log 0.1.0 (https://github.com/esp-rs/esp-hal)
+- esp-metadata-generated 0.7.0 (https://github.com/esp-rs/esp-hal)
+- esp-phy 0.4.0 (https://github.com/esp-rs/esp-hal)
+- esp-radio-rtos-driver 0.5.0 (https://github.com/esp-rs/esp-hal)
+- esp-radio 1.0.0-rc.0 (https://github.com/esp-rs/esp-hal)
+- esp-riscv-rt 0.16.0 (https://github.com/esp-rs/esp-hal)
+- esp-rom-sys 0.1.6 (https://github.com/esp-rs/esp-hal)
+- esp-rtos 0.5.0 (https://github.com/esp-rs/esp-hal)
+- esp-sync 0.4.0 (https://github.com/esp-rs/esp-hal)
+- esp-wifi-sys-esp32c3 0.4.0 (https://github.com/esp-rs/esp-wifi-sys)
+- esp32c3 0.35.0 (https://github.com/esp-rs/esp-pacs)
+- mutex-traits 1.0.1 (https://github.com/tosc-rs/scoped-mutex)
 - portable_atomic_enum 0.3.1 (https://github.com/bugadani/portable_atomic_enum)
 - portable_atomic_enum_macros 0.2.1 (https://github.com/bugadani/portable_atomic_enum)
 - riscv-macros 0.3.0 (https://github.com/rust-embedded/riscv)
@@ -2052,7 +2221,6 @@ Used by:
 - indoc 2.0.8 (https://github.com/dtolnay/indoc)
 - itoa 1.0.18 (https://github.com/dtolnay/itoa)
 - paste 1.0.15 (https://github.com/dtolnay/paste)
-- pin-project-lite 0.2.17 (https://github.com/taiki-e/pin-project-lite)
 - portable-atomic-util 0.2.8 (https://github.com/taiki-e/portable-atomic-util)
 - portable-atomic 1.15.0 (https://github.com/taiki-e/portable-atomic)
 - proc-macro-crate 3.5.0 (https://github.com/bkchr/proc-macro-crate)

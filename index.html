@@ -78,11 +78,17 @@
     .small, .steps .small { font-size: 0.9rem; color: var(--muted); }
     select {
       font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
-      border-radius: 8px; padding: 0.45rem 0.6rem; min-width: 11rem; max-width: 100%;
+      border-radius: 8px; padding: 0.45rem 2.2rem 0.45rem 0.6rem; min-width: 11rem; max-width: 100%;
     }
-    .sound { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: 0.5rem 0 0.2rem; }
-    .sound label { display: flex; align-items: center; gap: 0.4rem; cursor: pointer; }
-    .sound input { accent-color: var(--accent); margin: 0; }
+    /* The box's own arrow, which a browser puts where it likes (on
+       the border on macOS) once the box has a border of its own: a
+       drawn one, a fixed way in from the edge, in a grey both themes
+       can show. */
+    select {
+      appearance: none; -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23888' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 0.7rem;
+    }
     .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin: 0.5rem 0 0.2rem; }
     esp-web-install-button { display: block; margin: 0.6rem 0 0.4rem; }
     esp-web-install-button:not(:defined) > * { display: none; }
@@ -150,18 +156,23 @@
         </div>
       </li>
       <li>
-        <h3 id="soundlabel">Choose the sound</h3>
-        <div class="sound" role="radiogroup" aria-labelledby="soundlabel">
-          <label><input type="radio" name="sound" value="buzzer" checked> Buzzer</label>
-          <label><input type="radio" name="sound" value="speaker"> Speaker</label>
+        <h3><label for="sound">Choose the sound</label></h3>
+        <div class="pick">
+          <select id="sound">
+            <option value="buzzer" selected>Buzzer</option>
+            <option value="speaker">Speaker in the buzzer's place</option>
+            <option value="amplifier">Speaker on an amplifier</option>
+          </select>
         </div>
         <p class="small">
           What the alarm's clips are made for: the kit's buzzer, or a speaker, in the buzzer's place
-          or on an amplifier at the line output. The speaker's have the bass left in, and one clip more.
+          or on an amplifier at the line output. The clips for a speaker have the bass left in, and there is one clip more.
+          In the buzzer's place its loudness is fixed, and the clips are made as loud as possible;
+          an amplifier has a volume to turn up, and its clips are quieter and cleaner.
         </p>
         <p class="notice" id="lineout" hidden>
           <strong>An amplifier at the line output</strong> also needs the output chosen on the clock's
-          settings page, or it stays silent.
+          Settings page, or it stays silent.
         </p>
       </li>
       <li>
@@ -185,7 +196,7 @@
             <li>Hold the <strong>BOOT</strong> button on the module while plugging it in, then try again.
               After installing that way, unplug the clock and plug it in again to start it.</li>
             <li>Try another cable: many carry power only.</li>
-            <li>Close anything else that has the port open, a serial monitor for one.</li>
+            <li>Close anything else that has the port open, such as a serial monitor.</li>
             <li>On Linux your user needs access to <code>/dev/ttyACM0</code>, usually through the
               <code>dialout</code> or <code>uucp</code> group.</li>
           </ul>
@@ -197,7 +208,7 @@
   <h2>Settings: kept unless you erase</h2>
   <p>
     The installer writes the bootloader, the partition table, the firmware and the default clip pack
-    (the alarm's sampled sounds) for the buzzer or the speaker, as chosen above, and leaves the settings alone. So without the erase a clock keeps its
+    (the alarm's sampled sounds) for the buzzer, the speaker or the amplifier, as chosen above, and leaves the settings alone. So without the erase a clock keeps its
     settings and its network; with it they are cleared and the clock starts as new. A clip pack you
     uploaded from <code>/clips</code> is replaced by the default one either way.
   </p>
@@ -212,7 +223,7 @@
   <h2>What the image is configured with</h2>
   <dl>
     <dt>Network</dt><dd>None: the clock starts as an access point, see the first boot below.</dd>
-    <dt>Timezone</dt><dd>UTC&minus;7 (Vancouver). Set yours in the setup form or on the settings page.</dd>
+    <dt>Timezone</dt><dd>UTC&minus;7 (Vancouver). Set yours in the setup form or on the Settings page.</dd>
     <dt>API token</dt><dd>None: updates go from the clock's pages with the PIN on its panel. Set a token on <code>http://&lt;ip&gt;/system</code> to use the scripts.</dd>
     <dt>Everything else</dt><dd>The defaults: brightness up to 50 %, access point password <code>onebitdawn</code>.</dd>
   </dl>
@@ -222,7 +233,7 @@
     <li>The panel shows <code>AP</code>: the clock is a Wi-Fi access point named <code>clock-xxxx</code>, password <code>onebitdawn</code>.</li>
     <li>Join it from a phone. The setup form opens by itself; if it does not, go to <code>http://192.168.4.1/</code>.</li>
     <li>Pick your network, type its password, set the timezone and a hostname, and save. The clock joins the network and shows the time.</li>
-    <li>To get back to the access point later, hold both buttons for 10 seconds.</li>
+    <li>To get back to the access point later, hold both buttons for 10 s.</li>
   </ol>
 
   <footer>
@@ -237,20 +248,29 @@
     var select = document.getElementById('release'), button = document.getElementById('install');
     var about = document.getElementById('about'), ota = document.getElementById('ota');
     var otaname = document.getElementById('otaname');
-    var sounds = document.querySelectorAll('input[name=sound]');
+    var sound = document.getElementById('sound');
     var releases = {};
     // Not offered: the releases under the project's old name, which
     // write a partition table with no room for the clip pack and carry
     // an API token that was printed in the manual.
     var OLD = ['v0.1', 'v0.2', 'v0.3', 'v0.4'];
 
-    // A release has two manifests, which differ in the clip pack:
-    // the buzzer's, and the speaker's. The line output's notice is
-    // for the speaker only.
+    // A release has three manifests, which differ in the clip pack:
+    // the buzzer's, the speaker's and the amplifier's. A release
+    // from before there was the last (its assets say) cannot be asked
+    // for it: the option is there and not to be chosen, and a choice
+    // of it made for another release becomes the speaker's. The line
+    // output's notice is the amplifier's.
+    var AMPLIFIER = 'Speaker on an amplifier';
     function aim() {
-      var speaker = document.querySelector('input[name=sound]:checked').value === 'speaker';
-      document.getElementById('lineout').hidden = !speaker;
-      button.setAttribute('manifest', select.value + (speaker ? '/manifest-speaker.json' : '/manifest.json'));
+      var r = releases[select.value];
+      var none = !!r && !(r.assets || []).some(function (a) { return /-clips-amplifier-/.test(a.name); });
+      var amplifier = sound.querySelector('option[value=amplifier]');
+      amplifier.disabled = none;
+      amplifier.textContent = none ? AMPLIFIER + ' (not in this release)' : AMPLIFIER;
+      if (none && sound.value === 'amplifier') sound.value = 'speaker';
+      document.getElementById('lineout').hidden = sound.value !== 'amplifier';
+      button.setAttribute('manifest', select.value + (sound.value === 'buzzer' ? '/manifest.json' : '/manifest-' + sound.value + '.json'));
     }
 
     function show(tag) {
@@ -274,7 +294,7 @@
     }
 
     select.addEventListener('change', function () { show(this.value); });
-    sounds.forEach(function (i) { i.addEventListener('change', aim); });
+    sound.addEventListener('change', aim);
     // A reload may bring the page back with the speaker still chosen.
     aim();
 

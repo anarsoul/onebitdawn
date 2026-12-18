@@ -12,6 +12,8 @@
        The page of the pack maker: tools/pack as WebAssembly
        (onebitdawn_pack.wasm beside this file, `cargo pack-wasm`), which
        does all of the work; this is the list, the fields and the sound.
+       The files are converted in workers, an instance of the wasm each,
+       so that the page and a clip being heard do not wait for them.
        No file leaves the browser. -->
   <style>
     /* The installer's colours (../index.html). */
@@ -68,10 +70,36 @@
     button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible, #drop:focus-visible {
       outline: 2px solid var(--accent); outline-offset: 2px;
     }
+    .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+    .steps > li {
+      counter-increment: step; position: relative; padding: 1rem 0 1rem 2.7rem;
+      border-top: 1px solid var(--line);
+    }
+    .steps > li:first-child { border-top: 0; }
+    .steps > li::before {
+      content: counter(step); position: absolute; left: 0; top: 1rem;
+      width: 1.8rem; height: 1.8rem; border-radius: 50%;
+      border: 1.5px solid var(--accent); color: var(--accent);
+      font-weight: 700; font-size: 0.9rem; line-height: 1.6rem; text-align: center;
+    }
+    .steps h3 { font-size: 1rem; margin: 0.1rem 0 0.2rem; }
+    .steps p { margin: 0.3rem 0; }
+    .steps select { width: auto; min-width: 11rem; max-width: 100%; padding: 0.45rem 2.2rem 0.45rem 0.6rem; }
+    /* The box's own arrow, which a browser puts where it likes (on
+       the border on macOS) once the box has a border of its own: a
+       drawn one, a fixed way in from the edge, in a grey both themes
+       can show. */
+    select {
+      appearance: none; -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23888' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 0.7rem;
+    }
+    .steps .pick { margin: 0.5rem 0 0.2rem; }
     .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; }
     .pick label { display: inline-flex; align-items: center; gap: 0.35rem; }
+    .pick[hidden] { display: none; }
     #drop {
-      display: block; margin-top: 1rem; padding: 1.4rem 1rem; text-align: center; cursor: pointer;
+      display: block; margin-top: 0.5rem; padding: 1.4rem 1rem; text-align: center; cursor: pointer;
       border: 1.5px dashed var(--muted); border-radius: 10px; color: var(--muted);
     }
     #drop.over { border-color: var(--accent); color: var(--accent); background: var(--notice); }
@@ -85,8 +113,12 @@
     .fields { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.5rem 0.8rem; margin-top: 0.5rem; }
     .fields label { display: block; font-size: 0.85rem; color: var(--muted); }
     .fields .wide { grid-column: 1 / -1; }
+    .fields .song { display: flex; align-items: center; gap: 1.2rem; }
     .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-top: 0.6rem; }
     .row .loop { display: inline-flex; align-items: center; gap: 0.35rem; margin-right: auto; }
+    .seek { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
+    .seek input { flex: 1; min-width: 0; accent-color: var(--accent); }
+    .seek span { white-space: nowrap; font-variant-numeric: tabular-nums; }
     .notes { margin: 0.4rem 0 0; padding-left: 1.2rem; font-size: 0.9rem; color: var(--muted); }
     /* What only the Advanced box shows. */
     body:not(.advanced) .advanced { display: none; }
@@ -128,43 +160,78 @@
   </header>
 
   <section class="card" aria-label="The pack">
-    <div class="pick" role="radiogroup" aria-label="What the clock plays through">
-      <span>The clock plays through</span>
-      <label><input type="radio" name="output" value="buzzer" checked> its buzzer</label>
-      <label><input type="radio" name="output" value="speaker"> a speaker</label>
-    </div>
-    <p class="small">
-      The clips are shaped for it: a buzzer has no bass and wants the level pushed hard;
-      a speaker, in the buzzer's place or on the line output's amplifier, plays the bass and wants neither.
-    </p>
+    <ol class="steps">
+      <li>
+        <h3><label for="firmware">Choose the clock's firmware</label></h3>
+        <div class="pick">
+          <select id="firmware">
+            <option value="5">v0.5</option>
+            <option value="6" selected>v0.6 or later</option>
+          </select>
+        </div>
+        <p class="small">
+          The clock's own page says which, under its forms. A clock at v0.5 plays 8-bit samples only, and refuses a pack with a clip that has 16-bit samples;
+          its module player does not have every effect of a module either.
+          A pack made for v0.5 plays on every later firmware.
+        </p>
+      </li>
+      <li>
+        <h3 id="outputlabel">Choose the sound</h3>
+        <div class="pick" role="radiogroup" aria-labelledby="outputlabel">
+          <label><input type="radio" name="output" value="buzzer"> Buzzer</label>
+          <label><input type="radio" name="output" value="speaker" checked> Speaker</label>
+        </div>
+        <div class="pick" id="loudness">
+          <label for="limiter">Make the clips</label>
+          <select id="limiter">
+            <option value="0">as loud as can be</option>
+            <option value="1">loud, with a few clicks</option>
+            <option value="2">quieter and cleaner</option>
+            <option value="3" selected>as clean as can be, the quietest</option>
+          </select>
+        </div>
+        <p class="small">
+          What the clock plays through, which the clips are shaped for: a buzzer plays no bass and needs the level pushed hard;
+          a speaker, in the buzzer's place or on the line output's amplifier, plays the bass and needs no such push.
+        </p>
+        <p class="small" id="loudnessnote">
+          How loud a clip of a tracker module or a ZX Spectrum tune is made is how hard its limiter is pushed: at its loudest it flattens the peaks,
+          which a speaker plays as clicks and overdrive under a loud tune; each step down is fewer of them and a quieter clip,
+          the cleanest some 6 dB under the loudest. A clip with a <code>knee</code> in its options keeps it.
+        </p>
+      </li>
+      <li>
+        <h3>Add the files</h3>
+        <label id="drop" tabindex="0">
+          <input type="file" id="files" multiple accept=".xm,.mod,.s3m,.sid,.pt3,.wav,.xmc,.sidc,.pt3c,.bpr,.adp,.pcm">
+          Drop files here, or click to choose:
+          <code>.xm</code> <code>.mod</code> <code>.s3m</code> <code>.sid</code> <code>.pt3</code> <code>.wav</code>
+        </label>
+        <p id="status" class="small" role="status">Loading the converters…</p>
+        <div class="pick">
+          <label><input type="checkbox" id="advanced"> Advanced: each clip's conversion options and details</label>
+        </div>
 
-    <div class="pick">
-      <label><input type="checkbox" id="advanced"> Advanced: each clip's conversion options and details</label>
-    </div>
+        <ol id="clips"></ol>
+      </li>
+      <li>
+        <h3>Download the pack</h3>
+        <div id="bar" role="img" aria-label="The clips partition"><div></div></div>
+        <p id="room" class="small"></p>
 
-    <label id="drop" tabindex="0">
-      <input type="file" id="files" multiple accept=".xm,.mod,.s3m,.sid,.pt3,.wav,.xmc,.sidc,.pt3c,.bpr,.adp,.pcm">
-      Drop files here, or click to choose:
-      <code>.xm</code> <code>.mod</code> <code>.s3m</code> <code>.sid</code> <code>.pt3</code> <code>.wav</code>
-    </label>
-    <p id="status" class="small" role="status">Loading the converters…</p>
-
-    <ol id="clips"></ol>
-
-    <div id="bar" role="img" aria-label="The clips partition"><div></div></div>
-    <p id="room" class="small"></p>
-
-    <div class="make">
-      <button id="make" class="go" disabled>Download the pack</button>
-      <span id="made" class="small" role="status"></span>
-    </div>
+        <div class="make">
+          <button id="make" class="go" disabled>Download the pack</button>
+          <span id="made" class="small" role="status"></span>
+        </div>
+      </li>
+    </ol>
   </section>
 
   <h2>Sending it to the clock</h2>
   <ol class="plain">
     <li>Open the clock's Clips page, <code>http://&lt;the clock's address&gt;/clips</code>, on the network the clock is on.</li>
     <li>Choose the file this page gave you, type the PIN the panel shows, and upload.</li>
-    <li>The clock checks the pack, restarts and has the new sounds in its alarm list. An alarm keeps its sound if the new pack has a clip of the same name; if it has not, the alarm is the beeps until you choose another.</li>
+    <li>The clock checks the pack, restarts and has the new sounds in its alarm list. An alarm keeps its sound if the new pack has a clip of the same name; if it does not, the alarm rings with the beeps until you choose another.</li>
   </ol>
   <p class="small">
     A pack replaces the one the clock had: put everything you want to keep in it, the default clips too
@@ -180,47 +247,52 @@
   </p>
   <details>
     <summary>Tracker modules: <code>.xm</code>, <code>.mod</code>, <code>.s3m</code></summary>
-    <p class="small">The clock plays the module itself, up to twenty channels; what a module uses that the player lacks is listed under the clip.</p>
+    <p class="small">The clock plays the module itself, up to 32 channels (20 for a clock at v0.5); what a module uses that the player lacks is listed under the clip.</p>
     <dl>
-      <dt><code>highpass=300</code></dt><dd>The bass cut's corner in Hz (100 for a speaker), and <code>passes=1</code> how many times it is applied, 0 to 2.</dd>
+      <dt><code>highpass=300</code></dt><dd>The bass cut's corner in Hz (100 for a speaker; no lower than about 50), and <code>passes=1</code> how many times it is applied, 0 to 2.</dd>
       <dt><code>drive=160</code></dt><dd>What the limiter aims a peak at, 127 being full scale; more is louder and clips.</dd>
       <dt><code>release=5</code></dt><dd>How fast the limiter lets go, 1 to 15; lower is faster and louder (7 for the buzzer, 10 for a speaker).</dd>
       <dt><code>knee=100</code></dt><dd>The level the limiter starts at; above the tune's peaks it is off.</dd>
+      <dt><code>knee=auto</code></dt><dd>The lowest knee, and so the loudest clip, at which the limiter flattens no more than 60 samples a minute at full scale: on a speaker a flat top is a click where an instrument plays alone. <code>tops=600</code> allows more and is louder; <code>tops=0</code> is the limiter off. The knee it found is in the clip's details. The speaker's choice above, how the clips are made, is this for every module and ZX Spectrum tune: 1650, 600 and 60.</dd>
       <dt><code>raise=1:2</code></dt><dd>Play instrument 1 two octaves higher, for a bass line a buzzer cannot play.</dd>
       <dt><code>rate=16000</code></dt><dd>Samples a second, 31250 by default; 16000 and 8000 are less work for the clock.</dd>
+      <dt><code>samples=16</code></dt><dd>A module's 16-bit samples are kept in 8 bits a sample and a sixteenth more, each predicted from the samples before it: nearly the sound of the 16 bits. A short sample, and those of a tune with more of them sounding at once than the clock has time to decode, are kept as they are; the clip's notes say so. This keeps them all as they are, at twice the bytes; <code>samples=packed</code> predicts them all. Either way the clip needs a firmware after v0.5, and neither is taken in a pack for v0.5.</dd>
+      <dt><code>samples=8</code></dt><dd>Cut them to 8 bits, which is what a pack for v0.5 gets: under a quiet instrument 8 bits hiss.</dd>
     </dl>
   </details>
   <details>
     <summary>Commodore 64 tunes: <code>.sid</code></summary>
-    <p class="small">The tune's own code is run here and the clock gets what it wrote to the SID chip, to the point where the tune loops. PSID files only.</p>
+    <p class="small">The tune's own code is run here and the clock gets what it wrote to the SID chip, to the point where the tune loops. PSID files only; a tune for two chips is played with both by a firmware after v0.5, and a third chip is left out.</p>
     <dl>
-      <dt><code>song=2</code></dt><dd>Which of the file's songs, from 1.</dd>
-      <dt><code>seconds=90</code></dt><dd>Cut the tune here; without it the clip ends where the tune comes round.</dd>
+      <dt><code>song=2</code></dt><dd>Which of the file's songs, from 1; the list beside a file with more than one writes it.</dd>
+      <dt><code>seconds=90</code></dt><dd>Cut the tune here; without it the clip ends where the tune loops.</dd>
       <dt><code>mute=2</code></dt><dd>Keep the voices silent for the first frames, for a tune that clicks as it starts.</dd>
       <dt><code>model=8580</code></dt><dd>The chip, 6581 or 8580, if not what the file says; <code>system=ntsc</code> or <code>pal</code> the machine.</dd>
       <dt><code>flat</code></dt><dd>No limiter, a plain gain set by <code>drive</code> (127 is full scale; 180 is 3 dB louder and clips the peaks). A speaker's default; <code>limiter</code> is the buzzer's, for either.</dd>
-      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>rate</code></dt><dd>As a module's; for a speaker the bass cut is 150 Hz, twice.</dd>
+      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>rate</code></dt><dd>As a module's; a speaker's clip has no bass cut unless <code>highpass</code> asks for one.</dd>
     </dl>
   </details>
   <details>
     <summary>ZX Spectrum tunes: <code>.pt3</code></summary>
-    <p class="small">Pro Tracker 3 and Vortex Tracker II modules for one AY chip, played by the clock itself.</p>
+    <p class="small">Pro Tracker 3 and Vortex Tracker II modules for one AY chip, played by the clock itself; for a firmware after v0.5 a TurboSound tune as well, two modules in one file for two chips.</p>
     <dl>
       <dt><code>restart</code></dt><dd>A ringing alarm starts the tune over from its top, for a module whose loop is only its ending.</dd>
       <dt><code>machine=pentagon</code></dt><dd>Whose clock and frame rate, <code>pentagon</code> or <code>spectrum</code>, if the tone table guesses wrong; <code>clock=1773400</code> for another.</dd>
       <dt><code>chip=ym</code></dt><dd>A YM2149 and not an AY-3-8910.</dd>
       <dt><code>flat</code></dt><dd>The chip as it is, no limiter.</dd>
-      <dt><code>noise=11</code></dt><dd>The noise at so many sixteenths of its level; <code>noise-lowpass=3000</code> takes its hiss.</dd>
-      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>knee</code>, <code>rate</code></dt><dd>As a module's.</dd>
+      <dt><code>noise=11</code></dt><dd>The noise at so many sixteenths of its level; <code>noise-lowpass=3000</code> removes its hiss.</dd>
+      <dt><code>highpass</code>, <code>passes</code>, <code>drive</code>, <code>release</code>, <code>knee</code>, <code>tops</code>, <code>rate</code></dt><dd>As a module's; the knee is rounded to the nearest of the 15 values a clip can hold.</dd>
     </dl>
   </details>
   <details>
     <summary>Sound files: <code>.wav</code></summary>
-    <p class="small">Sampled sound takes the most room: 8 KB a second, so the partition holds under two and a half minutes of it.</p>
+    <p class="small">Sampled sound takes the most room: 17 KB a second, its 16-bit samples kept in about a byte each, so the partition holds a little over a minute of it. Such a clip needs a firmware after v0.5; a pack for v0.5 gets IMA ADPCM.</p>
     <dl>
       <dt><code>seconds=20</code></dt><dd>Keep this much, faded out at the end, from <code>skip=5</code> seconds in.</dd>
       <dt><code>rate=8000</code></dt><dd>Samples a second: 16000 by default, 8000 for half the room, 31250 for twice it.</dd>
-      <dt><code>format=pcm</code></dt><dd>Eight bits a sample and not ADPCM's four: twice the room, a little cleaner.</dd>
+      <dt><code>format=adpcm</code></dt><dd>IMA ADPCM, 4 bits a sample: half the room, audibly rougher, and what a pack for v0.5 gets.</dd>
+      <dt><code>format=pcm16</code></dt><dd>The 16 bits as they are: twice the room, nothing lost; not for v0.5.</dd>
+      <dt><code>format=pcm</code></dt><dd>8 bits a sample: the same room as the default, with a poorer sound; any firmware plays it.</dd>
       <dt><code>highpass=900</code></dt><dd>The bass cut (100 for a speaker) and <code>passes=2</code> how many times.</dd>
       <dt><code>drive=20</code></dt><dd>The dB pushed into the limiter (10 for a speaker), 0 for none.</dd>
     </dl>
@@ -244,11 +316,13 @@ const utf8 = new TextEncoder();
 const text = new TextDecoder();
 // The clips, in the pack's order: the file, its bytes, the options,
 // what the converter made of it (`clip`) or why not (`error`), and
-// the name, label and loop as the fields have them.
+// the name, label and loop as the fields have them. `busy` while a
+// worker is at it, for the `job` of that number; `asked` is the
+// options it was last given, `gone` a row removed.
 const rows = [];
-let x = null;       // the wasm's exports
+let x = null;       // the wasm's exports: the clips, the sound, the pack
 let limits = null;  // the pack's limits, from the wasm
-let playing = null; // { row, context, timer }
+let playing = null; // the clip being heard: see `start`
 
 // Bytes into the wasm's memory: [pointer, length], to be given back.
 function put(bytes) {
@@ -262,27 +336,104 @@ function answer() {
 function speaker() {
   return document.querySelector('input[name=output]:checked').value === 'speaker';
 }
+// The minor version of the firmware the pack is for.
+// How hard a speaker's limiter works: a place in the library's list.
+function limiter() {
+  return Number($('limiter').value);
+}
+function firmware() {
+  return Number($('firmware').value);
+}
+
+// A conversion can take seconds, so it is a worker's: this function is
+// its whole script. It answers with the clip's description and bytes,
+// and keeps nothing.
+function converter() {
+  const utf8 = new TextEncoder();
+  const text = new TextDecoder();
+  let wasm = null;
+  let x = null;
+  const put = (bytes) => {
+    const at = x.obd_alloc(bytes.length);
+    new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+    return [at, bytes.length];
+  };
+  const answer = () => new Uint8Array(x.memory.buffer, x.obd_answer(), x.obd_answer_len()).slice();
+  self.onmessage = ({ data: m }) => {
+    if (m.wasm) {
+      wasm = m.wasm;
+      return;
+    }
+    try {
+      x = x || new WebAssembly.Instance(wasm, {}).exports;
+      const given = [put(utf8.encode(m.file)), put(m.bytes), put(utf8.encode(m.options))];
+      const ok = x.obd_convert(...given.flat(), m.speaker, m.firmware, m.limiter) === 0;
+      for (const [at, len] of given) x.obd_free(at, len);
+      const said = text.decode(answer());
+      let clip = null;
+      if (ok) {
+        const id = JSON.parse(said).id;
+        x.obd_clip(id);
+        clip = answer();
+        x.obd_forget(id);
+      }
+      self.postMessage({ ok, said, clip }, clip ? [clip.buffer] : []);
+    } catch (e) {
+      // A trap leaves the instance as it fell: the next file gets a new one.
+      x = null;
+      self.postMessage({ ok: false, said: 'The converter failed: ' + e });
+    }
+  };
+}
+const POOL_MAX = 4;
+const idle = [];   // the workers with nothing to do
+const queue = [];  // { row, job }, waiting for one
 
 // Make the row's clip, or again after its options changed.
 function convert(row) {
-  if (row.clip) x.obd_forget(row.clip.id);
-  const file = put(utf8.encode(row.file));
-  const data = put(row.bytes);
-  const options = put(utf8.encode(row.options));
-  const ok = x.obd_convert(...file, ...data, ...options, speaker() ? 1 : 0) === 0;
-  for (const [at, len] of [file, data, options]) x.obd_free(at, len);
-  const said = text.decode(answer());
-  if (!ok) {
-    row.clip = null;
-    row.error = said;
-    return;
+  row.job = (row.job || 0) + 1;
+  row.busy = true;
+  row.asked = row.options;
+  queue.push({ row, job: row.job });
+  pump();
+}
+function pump() {
+  while (idle.length && queue.length) {
+    const { row, job } = queue.shift();
+    // Asked again since, or removed: nobody wants this one.
+    if (row.gone || row.job !== job) continue;
+    const worker = idle.pop();
+    // The queue goes on whatever becomes of this answer.
+    const done = (m) => { idle.push(worker); try { settle(row, job, m); } finally { pump(); } };
+    worker.onmessage = (e) => done(e.data);
+    worker.onerror = (e) => { e.preventDefault(); done({ ok: false, said: 'The converter failed: ' + e.message }); };
+    worker.postMessage({ file: row.file, bytes: row.bytes, options: row.options, speaker: speaker() ? 1 : 0, firmware: firmware(), limiter: limiter() });
   }
-  row.clip = JSON.parse(said);
-  row.error = '';
-  // What the user typed stays; the rest follows the clip.
-  if (!row.named) row.name = row.clip.name;
-  if (!row.labelled) row.label = row.clip.label;
-  if (!row.looped) row.loops = row.clip.loops;
+  $('status').textContent = rows.some((r) => r.busy) ? 'Converting…' : '';
+}
+// A worker's answer: the clip into this page's instance, which plays
+// it and makes the pack of it.
+function settle(row, job, m) {
+  if (row.gone || row.job !== job) return;
+  row.busy = false;
+  // The clip being heard is the one that goes: its preview ends first.
+  if (playing && playing.row === row) stop();
+  if (row.clip) x.obd_forget(row.clip.id);
+  if (!m.ok) {
+    row.clip = null;
+    row.error = m.said;
+  } else {
+    row.clip = JSON.parse(m.said);
+    const [at, len] = put(m.clip);
+    row.clip.id = x.obd_adopt(at, len);
+    x.obd_free(at, len);
+    row.error = '';
+    // What the user typed stays; the rest follows the clip.
+    if (!row.named) row.name = row.clip.name;
+    if (!row.labelled) row.label = row.clip.label;
+    if (!row.looped) row.loops = row.clip.loops;
+  }
+  render();
 }
 
 function size(bytes) {
@@ -316,34 +467,61 @@ function tally() {
   $('room').className = over ? 'small bad' : 'small';
   // Two clips of one name: said here, before the pack is asked for.
   const twice = good.map((r) => r.name).find((name, k, all) => all.indexOf(name) !== k);
-  $('make').disabled = !good.length || over || twice !== undefined || rows.some((r) => r.error);
+  $('make').disabled = !good.length || over || twice !== undefined || rows.some((r) => r.error || r.busy);
   $('made').textContent = twice !== undefined ? `Two clips are named ${twice}: give one another name.` : '';
   $('made').className = twice !== undefined ? 'small bad' : 'small';
 }
 
+// The list is drawn again when a worker answers, which may be while a
+// field is typed in: the focus and the caret are put back.
+let drawing = false;
 function render() {
   const list = $('clips');
-  list.replaceChildren(...rows.map((row, k) => {
+  const active = document.activeElement;
+  const held = active && active.dataset.at ? { at: active.dataset.at, from: active.selectionStart, to: active.selectionEnd } : null;
+  const items = rows.map((row, k) => {
     const item = el('li');
     const head = el('div', { className: 'head' }, el('span', { className: 'file', textContent: row.file }));
-    if (row.clip) head.append(el('span', { className: 'small size', textContent: `${length(row.clip.ms)}, ${size(row.clip.bytes)}` }));
+    if (row.busy) head.append(el('span', { className: 'small size', textContent: 'Converting…' }));
+    else if (row.clip) head.append(el('span', { className: 'small size', textContent: `${length(row.clip.ms)}, ${size(row.clip.bytes)}` }));
     item.append(head);
     if (row.error) item.append(el('p', { className: 'bad', textContent: row.error }));
 
-    const field = (label, value, max, set, wide) => {
+    const field = (at, label, value, max, set) => {
       const input = el('input', { type: 'text', value, maxLength: max, spellcheck: false });
+      input.dataset.at = k + at;
       input.addEventListener('input', () => { set(input.value); tally(); });
-      return el('label', { className: wide ? 'wide' : '' }, label, input);
+      return el('label', {}, label, input);
     };
     const fields = el('div', { className: 'fields' });
     if (row.clip) {
       fields.append(
-        field('Label, as the clock shows it', row.label, limits.label, (v) => { row.label = v; row.labelled = true; }),
-        field('Name, for the API: a-z and _', row.name, limits.name, (v) => { row.name = v; row.named = true; }));
+        field('label', 'Label, as the clock shows it', row.label, limits.label, (v) => { row.label = v; row.labelled = true; }),
+        field('name', 'Name, for the API: a-z and _', row.name, limits.name, (v) => { row.name = v; row.named = true; }));
+    }
+    if (row.clip && row.clip.songs > 1) {
+      // A SID file's songs: the one chosen goes into the options.
+      const songs = el('select', {});
+      for (let n = 1; n <= row.clip.songs; n++) songs.append(el('option', { value: n, textContent: n, selected: n === row.clip.song }));
+      songs.value = row.clip.song;
+      songs.dataset.at = k + 'song';
+      songs.addEventListener('change', () => {
+        const rest = row.options.split(',').map((o) => o.trim()).filter((o) => o && !/^song(=|$)/.test(o));
+        row.options = ['song=' + songs.value, ...rest].join(',');
+        convert(row);
+        render();
+      });
+      fields.append(el('label', { className: 'wide song' }, 'Song', songs));
     }
     if (!row.clip || row.clip.options.length) {
       const options = el('input', { type: 'text', value: row.options, spellcheck: false, placeholder: row.clip ? row.clip.options.join(', ') : '' });
-      options.addEventListener('change', () => { row.options = options.value; work(() => convert(row)); });
+      options.dataset.at = k + 'options';
+      // Typed is kept; entered (Enter, or the field left) is converted.
+      const enter = () => { if (!drawing && row.options !== row.asked) { convert(row); render(); } };
+      options.addEventListener('input', () => { row.options = options.value; });
+      options.addEventListener('change', enter);
+      options.addEventListener('blur', enter);
+      options.addEventListener('keydown', (e) => { if (e.key === 'Enter') enter(); });
       // Behind the Advanced box, unless there is something in it to see.
       fields.append(el('label', { className: row.options ? 'wide' : 'wide advanced' }, 'Options', options));
     }
@@ -369,49 +547,65 @@ function render() {
     remove.addEventListener('click', () => {
       if (playing && playing.row === row) stop();
       if (row.clip) x.obd_forget(row.clip.id);
+      row.gone = true;
       rows.splice(k, 1);
+      pump();
       render();
     });
     line.append(move('↑', k - 1, 'Move up'), move('↓', k + 1, 'Move down'), remove);
     item.append(line);
 
+    if (playing && playing.row === row && row.clip) {
+      // Where it is in the clip, and a way to anywhere else in it.
+      const bar = el('input', { type: 'range', min: 0, max: row.clip.ms, step: 100, ariaLabel: 'Seek in ' + row.label });
+      bar.dataset.at = k + 'seek';
+      const time = el('span', { className: 'small' });
+      bar.addEventListener('input', () => { playing.held = true; show(); });
+      bar.addEventListener('change', () => { playing.held = false; seek(Number(bar.value)); });
+      Object.assign(playing, { bar, time, held: false });
+      item.append(el('div', { className: 'seek' }, bar, time));
+      show();
+    }
+
     if (row.clip && row.clip.notes.length) {
-      // What the clock will not play is for everyone; the rest is detail.
-      item.append(el('ul', { className: 'notes' }, ...row.clip.notes.map((n) => el('li', { textContent: n, className: n.startsWith('not ') ? '' : 'advanced' }))));
+      // What the clock will not play, and that a file has more songs, is
+      // for everyone; the rest is detail.
+      item.append(el('ul', { className: 'notes' }, ...row.clip.notes.map((n) => el('li', { textContent: n, className: /^(not|song) /.test(n) ? '' : 'advanced' }))));
     }
     return item;
-  }));
+  });
+  drawing = true;
+  list.replaceChildren(...items);
+  drawing = false;
+  const again = held && list.querySelector(`[data-at="${held.at}"]`);
+  if (again) {
+    again.focus();
+    if (typeof held.from === 'number') again.setSelectionRange(held.from, held.to);
+  }
   tally();
-}
-
-// A conversion can take seconds: say so, let the page draw, then work.
-function work(job) {
-  $('status').textContent = 'Converting…';
-  setTimeout(() => {
-    try {
-      job();
-      $('status').textContent = '';
-    } catch (e) {
-      $('status').textContent = 'The converter failed: ' + e;
-    }
-    render();
-  }, 30);
 }
 
 async function add(files) {
   for (const file of files) {
     const row = { file: file.name, bytes: new Uint8Array(await file.arrayBuffer()), options: '', clip: null, error: '', name: '', label: '', loops: false };
     rows.push(row);
-    await new Promise((done) => work(() => { convert(row); done(); }));
+    convert(row);
+    render();
   }
 }
 
 // The clip through the player the clock has for it, a few buffers
-// ahead of what is heard.
+// ahead of what is heard. `playing` is the row, the context and the
+// clip's samples a second; the buffers scheduled (`sources`) and when
+// the next begins (`next`); the sample the player was at (`origin`)
+// when the context's clock was at `from`, which is where it is heard
+// from; the seek bar and the time beside it, and whether the bar is
+// held, which is when it is the user's and not the clip's.
 function stop() {
   if (!playing) return;
   clearInterval(playing.timer);
   playing.context.close();
+  x.obd_free(playing.at, playing.count * 4);
   playing = null;
   render();
 }
@@ -421,26 +615,52 @@ function start(row) {
   if (!rate) return;
   const context = new AudioContext();
   const count = 8192;
-  const at = x.obd_alloc(count * 4);
-  let next = context.currentTime + 0.1;
-  let ended = false;
-  const feed = () => {
-    while (!ended && next < context.currentTime + 1) {
-      const got = x.obd_samples(at, count);
-      if (!got) { ended = true; break; }
-      const buffer = context.createBuffer(1, got, rate);
-      buffer.copyToChannel(new Float32Array(x.memory.buffer, at, got), 0);
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(context.destination);
-      source.start(next);
-      next += got / rate;
-    }
-    if (ended && context.currentTime > next) { x.obd_free(at, count * 4); stop(); }
-  };
-  playing = { row, context, timer: setInterval(feed, 100) };
+  const from = context.currentTime + 0.1;
+  playing = { row, context, rate, count, at: x.obd_alloc(count * 4), sources: new Set(), origin: 0, from, next: from, ended: false, timer: setInterval(feed, 100) };
   feed();
   render();
+}
+function feed() {
+  const p = playing;
+  while (!p.ended && p.next < p.context.currentTime + 1) {
+    const got = x.obd_samples(p.at, p.count);
+    if (!got) { p.ended = true; break; }
+    const buffer = p.context.createBuffer(1, got, p.rate);
+    buffer.copyToChannel(new Float32Array(x.memory.buffer, p.at, got), 0);
+    const source = p.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(p.context.destination);
+    source.onended = () => p.sources.delete(source);
+    p.sources.add(source);
+    source.start(p.next);
+    p.next += got / p.rate;
+  }
+  if (p.ended && p.context.currentTime > p.next) stop();
+  else show();
+}
+// The bar and the time, by what is being heard now.
+function show() {
+  const p = playing;
+  if (!p || !p.bar) return;
+  if (!p.held) {
+    const heard = Math.min(Math.max(p.context.currentTime, p.from), p.next) - p.from;
+    p.bar.value = (p.origin / p.rate + heard) * 1000;
+  }
+  p.time.textContent = `${length(Number(p.bar.value))} / ${length(p.row.clip.ms)}`;
+}
+// Go on from `ms` into the clip: what is scheduled is dropped, and the
+// player, which does not make the samples between, says where it is.
+function seek(ms) {
+  const p = playing;
+  for (const source of p.sources) {
+    source.onended = null;
+    source.stop();
+  }
+  p.sources.clear();
+  p.origin = x.obd_seek(Math.round(ms * p.rate / 1000));
+  p.from = p.next = p.context.currentTime + 0.05;
+  p.ended = false;
+  feed();
 }
 
 $('make').addEventListener('click', () => {
@@ -461,9 +681,11 @@ $('make').addEventListener('click', () => {
   $('made').className = 'small';
 });
 
-for (const radio of document.querySelectorAll('input[name=output]')) {
-  radio.addEventListener('change', () => { stop(); work(() => rows.forEach(convert)); });
+for (const radio of [...document.querySelectorAll('input[name=output]'), $('firmware'), $('limiter')]) {
+  radio.addEventListener('change', () => { stop(); $('loudness').hidden = $('loudnessnote').hidden = !speaker(); rows.forEach(convert); render(); });
 }
+// A browser may bring the choices back as they were left.
+$('loudness').hidden = $('loudnessnote').hidden = !speaker();
 $('advanced').addEventListener('change', (e) => document.body.classList.toggle('advanced', e.target.checked));
 $('files').addEventListener('change', (e) => { add([...e.target.files]); e.target.value = ''; });
 const drop = $('drop');
@@ -480,7 +702,15 @@ document.addEventListener('drop', (e) => { if (x) add([...e.dataTransfer.files])
   try {
     const response = await fetch('onebitdawn_pack.wasm');
     if (!response.ok) throw new Error('HTTP ' + response.status);
-    x = (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance.exports;
+    const wasm = await WebAssembly.compile(await response.arrayBuffer());
+    x = (await WebAssembly.instantiate(wasm, {})).exports;
+    // The converters, with a core left for the page and the sound.
+    const script = URL.createObjectURL(new Blob([`'use strict';(${converter})();`], { type: 'text/javascript' }));
+    for (let k = 0; k < Math.max(1, Math.min(POOL_MAX, (navigator.hardwareConcurrency || 2) - 1)); k++) {
+      const worker = new Worker(script);
+      worker.postMessage({ wasm });
+      idle.push(worker);
+    }
     x.obd_limits();
     limits = JSON.parse(text.decode(answer()));
     $('status').textContent = '';
