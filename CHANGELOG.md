@@ -11,8 +11,30 @@ from `http://<ip>/update`; its settings survive the update.
 
 ## [Unreleased]
 
+## [0.6]
+
 ### Added
 
+- The pack maker asks which firmware the pack is for:
+  `--firmware 0.5|0.6`, and a drop-down box as the first step of its
+  page. The default is the latest. For v0.5 a module's 16-bit
+  samples are cut to 8 bits and a sound file is IMA ADPCM; the
+  options that need 16 bits are refused, and so is a clip made
+  already that v0.5 does not play.
+- For a speaker, the pack maker asks how hard the limiter works on a
+  tracker module or a ZX Spectrum tune:
+  `--limiter loudest|loud|cleaner|cleanest`, and a drop-down box on
+  its page. A limiter pushed hard flattens the peaks, and a speaker
+  plays a flattened peak as a click. `loudest` is the limiter as before;
+  `cleanest`, the default, leaves next to no clicks and is about 6 dB
+  quieter. The clip option `knee=auto` fits the limiter to the tune
+  in the same way. A buzzer's clips are not changed.
+- The web installer asks which sound the clock has, in a drop-down
+  box: a buzzer, a speaker in the buzzer's place, or a speaker on an
+  amplifier. The amplifier's choice installs a third pack,
+  `onebitdawn-clips-amplifier-<tag>.bin`, made with the `cleanest`
+  limiter. A release without that pack, v0.5 for one, shows the
+  choice disabled.
 - A Commodore 64 tune for two SID chips (a PSID file that names a
   second chip's address) is played with both, each chip the model
   the file says, mixed at half their sum. The pack maker left the
@@ -24,50 +46,48 @@ from `http://<ip>/update`; its settings survive the update.
   High Voltage SID Collection that it refused are converted.
 - A ZX Spectrum tune for two chips, TurboSound, as Vortex Tracker
   writes it (two modules in one `.pt3`), is played, each module on a
-  chip of its own (on `next`, for the release after v0.5). The pack
-  maker refused it; it still does for a clock at v0.5, which has one
-  chip and refuses a pack with such a clip in it. Pro Tracker 3.7's
-  own kind, one module's patterns for two chips, is not played.
+  chip of its own. The pack maker refused it; it still does for a
+  clock at v0.5, which has one chip and refuses a pack with such a
+  clip in it. Pro Tracker 3.7's own kind, one module's patterns for
+  two chips, is not played.
 - The module player has 32 channels, FastTracker's limit, where it
-  had twenty (on `next`, for the release after v0.5). The pack maker
-  refuses a module of more than twenty for a clock at v0.5.
+  had twenty. The pack maker refuses a module of more than twenty
+  for a clock at v0.5.
 - The pack maker says when a SID file has more songs than the one
   the clip is made of, and its page has a list of them beside the
   file; `song=N` chose one before, in the page's Advanced options.
 - The pack maker predicts a module's 16-bit sample only where the
-  clock has the time to decode it (on `next`, for the release after
-  v0.5): a sample shorter than 2048 samples is kept as it is, and so
-  are the shortest of a tune whose dearest second would otherwise
-  take over three quarters of the processor, with a note of it. A
-  chiptune of short waves on twenty channels made a clip that
-  stuttered. `samples=packed` predicts them all, as before.
+  clock has the time to decode it: a sample shorter than 2048
+  samples is kept as it is, and so are the shortest of a tune whose
+  dearest second would otherwise take over three quarters of the
+  processor, with a note of it. A chiptune of short waves on twenty
+  channels made a clip that stuttered. `samples=packed` predicts
+  them all, as before.
 - The module player has FastTracker's effect R, the retrigger with a
-  volume change (on `next`, for the release after v0.5), as OpenMPT
-  plays it: the count of ticks carried from row to row, each of x's
-  fifteen changes, the volume column's say in it. The pack maker
-  keeps a module's R as it is; for a clock
-  at v0.5 (`--firmware 0.5`, or the page's choice) it goes on writing
-  E9 where an R changes no volume and names any other as not played.
-
+  volume change, as OpenMPT plays it: the count of ticks carried
+  from row to row, each of x's fifteen changes, the volume column's
+  say in it. The pack maker keeps a module's R as it is; for a clock
+  at v0.5 (`--firmware 0.5`, or the page's choice) it goes on
+  writing E9 where an R changes no volume and names any other as not
+  played.
 - The module player has FastTracker's effect H, the global volume
-  slide, as OpenMPT plays it (on `next`, for the release after v0.5):
-  a module that fades in from G00 was silent to its end. The pack
-  maker names it as not played only for a clock at v0.5.
+  slide, as OpenMPT plays it: a module that fades in from G00 was
+  silent to its end. The pack maker names it as not played only for
+  a clock at v0.5.
 - The module player has FastTracker's effect EE, the pattern delay,
-  as OpenMPT plays it (on `next`, for the release after v0.5): a
-  tune with one ran on early and its clip came out short. The pack
-  maker counts the delay into a clip's length.
+  as OpenMPT plays it: a tune with one ran on early and its clip
+  came out short. The pack maker counts the delay into a clip's
+  length.
 - The module player has FastTracker's effect E6, the pattern loop,
-  as OpenMPT plays it (on `next`, for the release after v0.5): a
-  tune with one skipped its repeats and its clip came out short. The
-  pack maker counts the loops into a clip's length and refuses a
-  module whose loops never end.
+  as OpenMPT plays it: a tune with one skipped its repeats and its
+  clip came out short. The pack maker counts the loops into a clip's
+  length and refuses a module whose loops never end.
 - The module player has FastTracker's Amiga frequency table, as
-  OpenMPT plays a module on it (on `next`, for the release after
-  v0.5): the pack maker refused such a module, a quarter of a
-  collection of key generators' music. For a clock at v0.5 it now
-  converts one as well and says that the slides follow the linear
-  table: the notes are right there, the slides and vibratos not.
+  OpenMPT plays a module on it: the pack maker refused such a
+  module, a quarter of a collection of key generators' music. For a
+  clock at v0.5 it now converts one as well and says that the slides
+  follow the linear table: the notes are right there, the slides and
+  vibratos not.
 - An arpeggio over a note that has slid plays the notes nearest to
   where it slid to, as FastTracker's does.
 - An instrument's number with no note gives a channel back the
@@ -76,25 +96,22 @@ from `http://<ip>/update`; its settings survive the update.
   one's volume at once, and whole channels were too loud or too
   quiet for it.
 - An instrument of several samples plays each note with the sample
-  the instrument gives that note, as FastTracker does (on `next`,
-  for the release after v0.5): every note had the first, another
-  sound, octave and volume in a module with a drum kit or a sampled
-  instrument in one. A pack for a clock at v0.5 has the first
-  sample as before, and the maker says so.
-- The module player has FastTracker's tremolo (7), tremor (T),
-  extra fine portamento (X1, X2), envelope position (L) and
-  finetune (E5), as OpenMPT plays them, and E1 and E2 remember what
-  they last slid by (on `next`, for the release after v0.5). The
-  pack maker names them as not played only for a clock at v0.5; it
-  did not name the tremor at all, and no longer names what does
-  nothing in FastTracker (E0, EF) or on one speaker (E8).
-- An instrument's own vibrato is played in its waveform, the
-  square and the two ramps as well as the sine, and as OpenMPT
-  plays it (on `next`, for the release after v0.5): it begins again
-  with an instrument's number and not with a note alone, a key-off
-  before it has grown to its depth ends it, and it is no longer a
-  tick late. A pack for a clock at v0.5 has the sine, and the maker
-  says so.
+  the instrument gives that note, as FastTracker does: every note
+  had the first, another sound, octave and volume in a module with a
+  drum kit or a sampled instrument in one. A pack for a clock at
+  v0.5 has the first sample as before, and the maker says so.
+- The module player has FastTracker's tremolo (7), tremor (T), extra
+  fine portamento (X1, X2), envelope position (L) and finetune (E5),
+  as OpenMPT plays them, and E1 and E2 remember what they last slid
+  by. The pack maker names them as not played only for a clock at
+  v0.5; it did not name the tremor at all, and no longer names what
+  does nothing in FastTracker (E0, EF) or on one speaker (E8).
+- An instrument's own vibrato is played in its waveform, the square
+  and the two ramps as well as the sine, and as OpenMPT plays it: it
+  begins again with an instrument's number and not with a note
+  alone, a key-off before it has grown to its depth ends it, and it
+  is no longer a tick late. A pack for a clock at v0.5 has the sine,
+  and the maker says so.
 - A ScreamTracker module with fast volume slides, one made by
   ScreamTracker 3.00 above all, is converted, its slides moving on a
   row's first tick as well; the pack maker refused it.
@@ -102,20 +119,20 @@ from `http://<ip>/update`; its settings survive the update.
   FastTracker did not save as a rule, is passed by, as OpenMPT
   passes it: it was 64 rows of silence, at a tune's end or its
   start.
-
-- The clock answers multicast DNS (on `next`, for the release after
-  v0.5): it is `<hostname>.local` on the network, `clock.local` for
-  the default name, whatever the router does with DHCP names.
+- The clock answers multicast DNS: it is `<hostname>.local` on the
+  network, `clock.local` for the default name, whatever the router
+  does with DHCP names.
 - Sound of 16 bits in about a byte a sample. The pack maker keeps a
-  `.wav` and a module's 16-bit samples as what is left of each sample
-  after the samples before it have predicted it, with predictors it
-  fits to the sound: a byte a sample and a sixteenth more, and for a
-  piano some 25 dB nearer the 16 bits than 8 bits are. It is what both become unless
-  told: `format=pcm16` and `samples=16` keep the 16 bits as they are
-  at twice the bytes, `format=adpcm`, `format=pcm` and `samples=8`
-  make what there was. The new kinds are clips of new versions, which
-  a firmware up to v0.5 refuses with its pack; a `.wav` is now 17 KB
-  of the pack a second and not 8.
+  `.wav` and a module's 16-bit samples as what is left of each
+  sample after the samples before it have predicted it, with
+  predictors it fits to the sound: a byte a sample and a sixteenth
+  more, and for a piano some 25 dB nearer the 16 bits than 8 bits
+  are. It is what both become unless told: `format=pcm16` and
+  `samples=16` keep the 16 bits as they are at twice the bytes,
+  `format=adpcm`, `format=pcm` and `samples=8` make what there was.
+  The new kinds are clips of new versions, which a firmware up to
+  v0.5 refuses with its pack; a `.wav` is now 17 KB of the pack a
+  second and not 8.
 - A module's 16-bit sample that holds 8 bits (its low bytes all the
   same) is written as 8 bits, the same sound in a clip every firmware
   plays.
@@ -125,6 +142,9 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Changed
 
+- The firmware is built on esp-hal 1.3.0 and esp-radio 1.0.0-rc.0,
+  and its serial log goes through esp-log. The settings, the clip
+  pack and the log's lines are as they were.
 - A Commodore 64 tune's chip is nearer the real ones, held to
   reSIDfp a feature at a time. A 6581's filter has that chip's
   cutoff curve (its corners were two to four times too low), its
@@ -136,11 +156,11 @@ from `http://<ip>/update`; its settings survive the update.
   another waveform falls silent until the test bit starts it again.
   A 6581's filter opens with the resonance, as that chip's does
   under a loud voice: a resonant bass has its upper harmonics, which
-  were 15 to 30 dB short.
-  A note whose gate is opened under a slow attack that the tune's
-  next write makes a fast one starts 33 ms late, as on the chip:
-  tunes shape their drums with that. A converted tune is the same
-  clip as before; it is the clock that plays it differently.
+  were 15 to 30 dB short. A note whose gate is opened under a slow
+  attack that the tune's next write makes a fast one starts 33 ms
+  late, as on the chip: tunes shape their drums with that. A
+  converted tune is the same clip as before; it is the clock that
+  plays it differently.
 - A Commodore 64 tune for a speaker is made with no bass cut (it
   was 150 Hz, twice): no difference on the clock's speakers, and the
   bass was missing through anything better. `highpass=150,passes=2`
@@ -163,19 +183,17 @@ from `http://<ip>/update`; its settings survive the update.
 - A Commodore 64 tune takes half of the processor's time it took,
   or a little over: 13 % for 26 at 16 000 samples a second, 18 for
   31 at 31 250. The sound is the same, sample for sample.
-- A ZX Spectrum tune takes a third of the processor's time it took
-  (on `next`, for the release after v0.5): 9 % where it was 25 to
-  29 % for a speaker's clip on the bench, and 12 to 15 % for a tune
-  of two chips. The chip makes a frame's samples in one loop; the
-  samples are the same.
+- A ZX Spectrum tune takes a third of the processor's time it took:
+  9 % where it was 25 to 29 % for a speaker's clip on the bench, and
+  12 to 15 % for a tune of two chips. The chip makes a frame's
+  samples in one loop; the samples are the same.
 - On the line output the note melodies and a beeper clip (Trantor)
-  are no louder than the other clips (on `next`, for the release
-  after v0.5): they go through the chip's converter as samples at a
-  level, where they were the pin from rail to rail, some 15 dB over
-  the amplifier's pack. The level is a setting, `Beep volume on the amplifier` on the
-  Settings page and `beep_volume` in `/api`:
-  `quietest`, `quiet` (the default), `loud` or `loudest`. The buzzer's
-  sounds are as they were.
+  are no louder than the other clips: they go through the chip's
+  converter as samples at a level, where they were the pin from rail
+  to rail, some 15 dB over the amplifier's pack. The level is a
+  setting, `Beep volume on the amplifier` on the Settings page and
+  `beep_volume` in `/api`: `quietest`, `quiet` (the default), `loud`
+  or `loudest`. The buzzer's sounds are as they were.
 - The wording of the pages, the manual, the README and the two web
   pages follows one convention (`AGENTS.md`, "Writing user-facing
   text"). On the clock's pages: `12-hour clock`,
@@ -185,10 +203,10 @@ from `http://<ip>/update`; its settings survive the update.
 
 ### Removed
 
-- The software modulators for a PCM clip or a module, and their build
-  variables `CLIP_MODULATOR`, `CLIP_KBPS` and `CLIP_CARRIER_KHZ` (on
-  `next`, for the release after v0.5): every such clip goes through
-  the chip's PCM-to-PDM converter, as it has in every prebuilt image.
+- The software modulators for a PCM clip or a module, and their
+  build variables `CLIP_MODULATOR`, `CLIP_KBPS` and
+  `CLIP_CARRIER_KHZ`: every such clip goes through the chip's
+  PCM-to-PDM converter, as it has in every prebuilt image.
   `CLIP_PDM_BITS` stays.
 
 ### Fixed
@@ -198,56 +216,42 @@ from `http://<ip>/update`; its settings survive the update.
   line with an offset effect, is played as the tracker and zxtune
   play it, with an empty line; the player read the bytes that follow
   in the module, which was a wrong note or a burst of noise for a
-  frame or more (on `next`, for the release after v0.5). Found by
-  holding the player to zxtune over 104 modules.
-
+  frame or more. Found by holding the player to zxtune over 104
+  modules.
 - The pack maker converts an XM module whose file ends before its
   instruments do (the header counts more than there are, or the last
   sample is cut) and one whose instruments give a wrong size for
   their samples' headers, as FastTracker and OpenMPT play them; it
-  refused both as cut short (on `next`, for the release after v0.5).
-
+  refused both as cut short.
 - The pack maker gives a C64 tune that never sets the volume the
-  full volume, as SID players do; its clip was silent (on `next`,
-  for the release after v0.5). Found by holding the converter to
-  libsidplayfp over 470 tunes.
-
+  full volume, as SID players do; its clip was silent. Found by
+  holding the converter to libsidplayfp over 470 tunes.
 - The pack maker calls a C64 tune's play routine with the processor's
   flags as the init routine left them, as a SID player's driver does,
   not as the call before left them: the vibrato and the slides of
-  tunes made in Music Shop were a fifth to a tenth too slow (on
-  `next`, for the release after v0.5).
-
+  tunes made in Music Shop were a fifth to a tenth too slow.
 - The pack maker gives a C64 tune that reads the third voice's
   oscillator or envelope what the chip would have there; it read
   nought, so a pulse width or a pitch such a tune sweeps by them
-  stood still (on `next`, for the release after v0.5).
-
+  stood still.
 - The pack maker follows a C64 tune that changes its tempo by the
   timer as it plays; it took the tempo once, as the tune began, and
-  played such a tune at that (on `next`, for the release after
-  v0.5). A tune that reads the timer finds it counting.
-
+  played such a tune at that. A tune that reads the timer finds it
+  counting.
 - The pack maker plays the first chip's half of a C64 tune for two
   or three chips, and says so; it took the other chips' notes for
-  the first chip's, which made noise of both (on `next`, for the
-  release after v0.5).
-
+  the first chip's, which made noise of both.
 - The pack maker gives a C64 tune the memory under the sound chip's
   addresses when the tune switches it in; what such a tune kept
-  there was written to the chip as notes and the filter (on `next`,
-  for the release after v0.5).
-
+  there was written to the chip as notes and the filter.
 - The pack maker starts a C64 tune in the machine a SID player
   leaves it: the registers and the memory as its driver and a loaded
   program leave them, the chip answering a read as a 6581 or an 8580
   does, the timers' interrupt flags. Tunes that count on any of it
-  played other notes, another filter or nothing in a voice (on
-  `next`, for the release after v0.5).
-
+  played other notes, another filter or nothing in a voice.
 - The pack maker plays a C64 tune whose routine runs longer than the
   time between two calls at the speed a C64 does; it was played too
-  fast (on `next`, for the release after v0.5).
+  fast.
 
 ## [0.5] - 2026-11-28
 
@@ -646,7 +650,8 @@ The first release, for the HU-058 LED clock kit on an ESP32-C3.
   the alarm state across the reset.
 - A web installer on GitHub Pages and a release workflow.
 
-[Unreleased]: https://github.com/anarsoul/onebitdawn/compare/v0.5...HEAD
+[Unreleased]: https://github.com/anarsoul/onebitdawn/compare/v0.6...HEAD
+[0.6]: https://github.com/anarsoul/onebitdawn/compare/v0.5...v0.6
 [0.5]: https://github.com/anarsoul/onebitdawn/compare/v0.4...v0.5
 [0.4]: https://github.com/anarsoul/onebitdawn/compare/v0.3...v0.4
 [0.3]: https://github.com/anarsoul/onebitdawn/compare/v0.2...v0.3
